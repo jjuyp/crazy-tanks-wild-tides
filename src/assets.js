@@ -1,0 +1,7 @@
+import {Group} from 'three';
+import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
+// Stable, shared prototypes. Imported GLBs remain presentation-only.
+export const assetManifest={version:1,source:'Procedural Three.js by Codex; player black/red/gold based on accepted image_gen concept. Tripo GLB not imported.',units:'meters',forward:'+X',slots:Object.fromEntries(['jade-body','jade-cannon','ember-body','ember-cannon','bolt-body','bolt-cannon','shell','crate','rock','palm','cactus','islet'].map(id=>[id,{url:null,source:null,scale:1}]))};
+export async function installAssets(scene,manifest=assetManifest){const loader=new GLTFLoader(),installed=[];for(const [id,spec]of Object.entries(manifest.slots)){if(!spec.url)continue;const gltf=await loader.loadAsync(spec.url);const roots=[];scene.traverse(o=>{if(o.name===id)roots.push(o);});for(const root of roots){const backup=new Group();backup.name='procedural-backup';for(const child of [...root.children])backup.add(child);root.add(backup);const imported=gltf.scene.clone(true);imported.name='tripo-import';imported.scale.setScalar(spec.scale||1);imported.traverse(o=>{if(o.isMesh){o.castShadow=true;o.receiveShadow=true;}});root.add(imported);backup.visible=false;}installed.push(id);}return installed;}
+export function setAppearance(scene,mode){scene.traverse(o=>{if(o.name==='procedural-backup')o.visible=mode==='three';if(o.name==='tripo-import')o.visible=mode==='tripo';});}
+

@@ -1,0 +1,58 @@
+.battle-canvas { position: fixed; inset: 0; overflow: hidden; }
+.battle-canvas > canvas { width: 100%; height: 100%; }
+.battle-feedback {
+  position: fixed;
+  inset: 0;
+  z-index: 2;
+  opacity: 0;
+  pointer-events: none;
+  box-shadow: inset 0 0 6rem 1rem #fa4a20;
+}
+.battle-loot-label {
+  position: fixed;
+  left: 0;
+  top: 0;
+  z-index: 2;
+  pointer-events: none;
+  background: #12292eea;
+  padding: .24rem .5rem;
+  border: 1px solid currentColor;
+  border-radius: .3rem;
+  font-size: .72rem;
+  white-space: nowrap;
+  box-shadow: 0 2px 8px #08141980;
+}
+.battle-damage {
+  position: fixed;
+  z-index: 2;
+  top: 0;
+  left: 0;
+  pointer-events: none;
+  font-weight: 800;
+  font-size: 1rem;
+  letter-spacing: .035em;
+  color: #fff5cf;
+  text-shadow: 1px 2px 2px #190e0b, -1px -1px 1px #190e0b, 0 0 7px #190e0b;
+}
+.battle-threat {
+  position: fixed;
+  z-index: 2;
+  left: 0;
+  top: 0;
+  width: 29px;
+  height: 29px;
+  display: grid;
+  place-items: center;
+  color: #ffae8f;
+  background: #291f26eb;
+  border: 1px solid #ff8a69;
+  border-radius: 50%;
+  box-shadow: 0 0 10px #ff805866;
+  pointer-events: none;
+}
+.battle-threat[hidden] { display: none; }
+@media (max-width: 620px) and (orientation: portrait) {
+  #app .rt-menu {
+    background: linear-gradient(180deg,#0a1e24db 0%,#09212675 13%,#081d2514 28%,#0a202596 38%,#0a2025 51%);
+  }
+}

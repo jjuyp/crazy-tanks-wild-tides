@@ -1,0 +1,4 @@
+node_modules/
+dist/
+artifacts/lead/
+output/
