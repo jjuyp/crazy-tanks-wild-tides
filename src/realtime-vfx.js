@@ -11,7 +11,7 @@ const TRACER_EDGE = 0x25232c;
 const SHELL_EDGE = 0x382e26;
 const SHELL_LIT = 0xffb858;
 const EFFECT_COUNT = 80;
-const DURATIONS = {shot:.19, impact:1.05, hit:.31, arc:.38, destroy:2.8, warning:1.2, pickup:.85};
+const DURATIONS = {shot:.41, impact:1.05, hit:.31, arc:.38, destroy:2.8, warning:1.2, pickup:.85,spawn:1.15};
 const FACETED_SHELLS = new Set(['ice','void','time','vine','cluster','prism']);
 const PRISM_COLORS = [0xff747d,0x77fef0,0xbfa0ff];
 const mix = (a, b, t) => a + (b - a) * t;
@@ -93,6 +93,9 @@ export class CombatVFX {
     };
     this.batchList = Object.values(this.batches);
     this.effects = Array.from({length:EFFECT_COUNT}, () => ({type:null}));
+    this.tracks = Array.from({length:60}, () => ({expires:0,x:0,z:0,heading:0}));
+    this.trackCursor = 0;
+    this.nextTrack = 0;
     this.vector = new T.Vector3();
     this.pose = new T.Object3D();
     this.color = new T.Color();
@@ -106,7 +109,9 @@ export class CombatVFX {
 
   reset() {
     for (const e of this.effects) e.type = null;
+    for (const track of this.tracks) track.expires=0;
     for (const b of this.batchList) b.next = b.mesh.count = 0;
+    this.trackCursor = this.nextTrack = 0;
     this.cursor = this.sequence = this.time = 0;
   }
 
@@ -191,7 +196,7 @@ export class CombatVFX {
     }
   }
 
-  projectile(p) {
+  projectile(p, friendly) {
     const b=this.batches, w=WEAPONS[p.weapon], {x,y,z,vx,vy,vz}=p;
     const spin=this.time*7+p.id;
     const angle=Math.atan2(vz,vx);
@@ -201,7 +206,7 @@ export class CombatVFX {
     const core = FACETED_SHELLS.has(p.weapon) ? b.gem : b.orb;
     const standard = p.weapon === 'shell';
     const edge = standard ? SHELL_EDGE : TRACER_EDGE;
-    const hue = standard ? (p.owner === 0 ? SHELL_LIT : 0xff6c55) : w.color;
+    const hue = standard ? (p.owner === 0 ? SHELL_LIT : friendly ? 0x6eeaff : 0xff6c55) : w.color;
     const isRail = p.weapon === 'plasma' || p.weapon === 'ricochet' || standard;
     this.segment(b.railShadow,x-vx*tail,y-vy*tail,z-vz*tail,x,y,z,size*.74,edge,.94);
     this.segment(b.railShadow,x-vx*tail*.91,y-vy*tail*.91,z-vz*tail*.91,x,y,z,size*.48,hue,.92);
@@ -242,7 +247,7 @@ export class CombatVFX {
   }
 
   emission(e,t,color) {
-    const b=this.batches, angle=e.angle, dx=Math.cos(angle), dz=Math.sin(angle), alpha=1-t;
+    const b=this.batches, angle=e.angle, dx=Math.cos(angle), dz=Math.sin(angle), alpha=(1-t)**6;
     const flash=e.type==='shot' && e.weapon==='shell' ? 1.08 : 1.28;
     const spread = .32+easeOut(t)*.9;
     this.segment(b.rail,e.x-dx*.35,e.y,e.z-dz*.35,e.x+dx*(1.85-t*.4),e.y,e.z+dz*(1.85-t*.4),spread*.52,color,alpha*.65);
@@ -253,6 +258,21 @@ export class CombatVFX {
       const extent=1.2+t*(5+i*.4);
       this.segment(b.rail,e.x+Math.cos(a)*(extent-.5),e.y+.2*i,e.z+Math.sin(a)*(extent-.5),
         e.x+Math.cos(a)*extent,e.y+(.25*i+t*.4),e.z+Math.sin(a)*extent,.072,color,alpha*.78);
+    }
+    const plume=e.weapon==='shell'||e.weapon==='fire'||e.weapon==='meteor';
+    if(plume&&t>.04){
+      for(let i=0;i<3;i++){
+        const a=angle+(i-1)*.48;
+        const d=(.55+i*.28)*easeOut(t)*2.1;
+        const drift=.36+t*(.94+i*.35);
+        this.place(b.mist,e.x+Math.cos(a)*d,e.y+t*(.62+i*.2),e.z+Math.sin(a)*d,
+          drift,1,drift*.74,0x4c4543,(1-t)**1.5*.42,.72,a,.22);
+      }
+    }
+    if(e.weapon==='shell'){
+      const side=1.42+2.35*t;
+      this.place(b.dark,e.x-dx*1.9-dz*side,Math.max(.14,e.y-.4+t*1.9-4.9*t*t),e.z-dz*1.9+dx*side,
+        .16,.32,.16,0xd59545,(1-t)*.88,t*14,angle,t*9.3);
     }
   }
 
@@ -278,6 +298,7 @@ export class CombatVFX {
     if (flash > 0) {
       this.place(b.orb,x,y,z,size*(.65+t*4),size*.76,size*(.65+t*4),color,.84*flash);
       this.place(b.gem,x,y+.17,z,size*.6,size*.7,size*.6,WHITE,flash,0,t*6,0);
+      this.place(b.mist,x,.09,z,size*(1+front*1.2),1,size*(1+front*1.2),color,flash*.34);
     }
     this.place(b.mist,x,.055,z,r*.9,1,r*.9,SOOT,.29*fade);
     this.debris(e,t,color,e.weapon==='meteor'?22:11,r>7?1.2:.85);
@@ -440,7 +461,7 @@ export class CombatVFX {
       case 'warning':{
         const radius=e.weapon==='thunder'?11:weapon.radius;
         const pulse=.66+(this.reduced?.14:.32)*Math.sin(this.time*(9+t*12));
-        const color=e.weapon==='thunder'?0xb89bff:0xff794f;
+        const color=e.weapon==='thunder'?0xb89bff:e.weapon==='fire'?0xffb36d:0xff794f;
         this.place(b.floor,x,.075,z,radius,1,radius,color,.1+pulse*.13);
         this.place(b.band,x,.1,z,radius,1,radius,color,.8);
         this.place(b.glyph,x,.105,z,radius*(.31+.66*t),1,radius*(.31+.66*t),WHITE,.43*pulse,0,this.time*.1,0);
@@ -477,6 +498,43 @@ export class CombatVFX {
         }
         break;
       }
+      case 'spawn':{
+        const press=1-easeOut(t);
+        const spread=2.35+easeOut(t)*4.1;
+        for(let i=0;i<8;i++){
+          const a=i*TWO_PI/8+e.seed;
+          const dx=Math.cos(a),dz=Math.sin(a);
+          this.place(b.mist,x+dx*spread,.15+t*.65,z+dz*spread,2.1+t,1,1.9+t,0x8b7265,alpha*.47,.44,a,.12);
+          if(i%2===0)this.segment(b.rail,x+dx*2.2,.33+press*3,z+dz*2.2,x+dx*2.2,.36,z+dz*2.2,.10,0xffa860,alpha*.69);
+        }
+        break;
+      }
+    }
+  }
+
+  layTracks(dt,tank){
+    if(dt>0&&tank.alive&&this.time>=this.nextTrack&&Math.hypot(tank.vx,tank.vz)>5){
+      const track=this.tracks[this.trackCursor];
+      track.x=tank.x-Math.cos(tank.heading)*1.36;
+      track.z=tank.z-Math.sin(tank.heading)*1.36;
+      track.heading=tank.heading;
+      track.expires=this.time+3.65;
+      this.nextTrack=this.time+.095;
+      this.trackCursor=(this.trackCursor+1)%this.tracks.length;
+    }
+    for(const track of this.tracks){
+      const age=3.65-(track.expires-this.time);
+      if(age>=3.65)continue;
+      const crossX=-Math.sin(track.heading),crossZ=Math.cos(track.heading);
+      const fade=(1-age/3.65)**1.5;
+      for(let side=-1;side<=1;side+=2){
+        const x=track.x+crossX*1.55*side,z=track.z+crossZ*1.55*side;
+        this.place(this.batches.mist,x,.062,z,1.48,1,.50,0x3c332a,fade*.33,0,-track.heading,0);
+        if(!this.reduced&&age<.34){
+          this.place(this.batches.mist,x+crossX*age,.19+age,z+crossZ*age,
+            .83+age,1,.68+age,0xc4b08a,(1-age/.34)*.16,.8,-track.heading,.24);
+        }
+      }
     }
   }
 
@@ -484,10 +542,10 @@ export class CombatVFX {
     this.time += Math.max(0, Math.min(dt, .1));
     for(const b of this.batchList)b.next=0;
     if(world) {
-      for(const s of world.projectiles)this.projectile(s);
+      this.layTracks(dt,world.player);
+      for(const s of world.projectiles)this.projectile(s,!world.isHostile(world.player,s.owner));
       for(const f of world.fields)this.field(f,world.time);
-      this.status(world.player,world.time);
-      for(const t of world.enemies)this.status(t,world.time);
+      for(const t of world.tanks)this.status(t,world.time);
     }
     for(const e of this.effects) {
       if(!e.type)continue;

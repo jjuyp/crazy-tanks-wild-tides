@@ -1,4 +1,4 @@
-import {ARENAS, LEVELS, WEAPONS, ITEMS, MAX_UPGRADE, upgradeCost} from './realtime-data.js';
+import {ARENAS, LEVELS, PALM_GROVES, WEAPONS, ITEMS, MAX_UPGRADE, upgradeCost} from './realtime-data.js';
 
 export const STEP = 1 / 60;
 const STORAGE = 'wild-tides-operations-v1';
@@ -6,6 +6,9 @@ const range = (v,a,b) => Math.max(a,Math.min(b,v));
 const distance = (a,b) => Math.hypot(a.x-b.x,a.z-b.z);
 const distanceSquared = (x,z,a) => (x-a.x)**2+(z-a.z)**2;
 const weaponIds = Object.keys(WEAPONS).slice(1);
+export const PICKUP_VALUES = Object.freeze({
+  coin:16,repair:30,shield:42,maxShield:100,armor:.09,speed:.15,power:.18,ammo:4,maxStacks:3,
+});
 export const PICKUPS = {
   coin:{name:'戰地現金',color:0xffd276},repair:{name:'緊急維修',color:0x87ef9e},
   shield:{name:'能量護盾',color:0x72e4ff},armor:{name:'附加裝甲',color:0xffbf77},
@@ -49,10 +52,13 @@ function makeTank(id,x,z,hp) {
 }
 
 export class CombatWorld {
-  constructor(levelId='easy',enemyCount,profile=newProfile(),seed=1) {
+  constructor(levelId='easy',enemyCount,profile=newProfile(),seed=1,rules='solo') {
     this.levelId=Object.hasOwn(LEVELS,levelId)?levelId:'easy';
     this.level=LEVELS[this.levelId];
     this.arena=ARENAS[this.levelId];
+    this.obstacles=[...this.arena.cover,...PALM_GROVES[this.levelId].map(([x,z])=>[x,z,.55])];
+    this.patrol=this.levelId==='patrol';
+    this.rules=['solo','teams','free-for-all'].includes(rules)?rules:'solo';
     this.enemyCount=this.levelId==='custom'?range(Math.floor(Number(enemyCount)||this.level.enemies),1,18):this.level.enemies;
     this.profile=profile;
     this.seed=seed>>>0;
@@ -70,12 +76,15 @@ export class CombatWorld {
     this.nextPickup=4.5;
     this.pulse=0;
     this.nextPulse=5;
+    this.nextSpawn=6;
+    this.reinforcements=0;
     const ups=profile.upgrades;
     this.player=makeTank(0,...this.arena.start,116+ups.health*16);
-    Object.assign(this.player,{weapon:'shell',ammo:{shell:Infinity},looted:{},mods:{armor:0,speed:0,power:0},armor:ups.armor*.05});
+    Object.assign(this.player,{team:0,weapon:'shell',ammo:{shell:Infinity},looted:{},mods:{armor:0,speed:0,power:0},armor:ups.armor*.05});
     this.syncAmmo();
     this.enemies=this.makeEnemies();
-    this.tanks=[this.player,...this.enemies];
+    this.allies=this.rules==='teams'?this.makeAllies():[];
+    this.tanks=[this.player,...this.enemies,...this.allies];
     for(const kind of ['coin','repair','shield','armor','speed','power',...Array(6).fill('ammo')]) {
       this.spawnPickup(kind,this.findPickupPosition(this.pickups.length<4));
     }
@@ -86,7 +95,7 @@ export class CombatWorld {
   }
   blocked(x,z,r=0) {
     if(Math.hypot(x,z)>this.level.size-r) return true;
-    return this.arena.cover.some(([cx,cz,radius])=>(x-cx)**2+(z-cz)**2<(radius+r)**2);
+    return this.obstacles.some(([cx,cz,radius])=>(x-cx)**2+(z-cz)**2<(radius+r)**2);
   }
   ground(){return 0;}
   makeEnemies() {
@@ -101,10 +110,55 @@ export class CombatWorld {
       const tank=makeTank(i+1,x,z,this.level.health+(i%3===2?12:0));
       tank.cooldown=this.levelId==='hard'?2.7+i*.59:1.6+i*.24;
       tank.role=i%3;
+      tank.team=this.rules==='free-for-all'?tank.id:1;
+      if(this.patrol&&i>=2)tank.alive=false;
       tank.yaw=tank.heading=Math.atan2(this.player.z-z,this.player.x-x);
       tanks.push(tank);
     }
     return tanks;
+  }
+  makeAllies(){
+    const allies=[];
+    const forward=Math.atan2(-this.player.z,-this.player.x);
+    const flanks=[0,1,2,3,4].map(i=>forward+(i%2?-1:1)*(1.38+Math.floor(i/2)*.42));
+    for(let i=0;i<Math.min(5,Math.max(1,Math.ceil(this.enemyCount/2)));i++){
+      let site=null;
+      for(const radius of [13,18,9]){
+        for(const turn of [0,.26,-.26,.48,-.48]){
+          const angle=flanks[i]+turn;
+          const point={x:this.player.x+Math.cos(angle)*radius,z:this.player.z+Math.sin(angle)*radius};
+          if(this.blocked(point.x,point.z,2.7)||allies.some(tank=>distance(point,tank)<6))continue;
+          site=point;
+          break;
+        }
+        if(site)break;
+      }
+      if(!site)break;
+      const tank=makeTank(this.enemyCount+i+1,site.x,site.z,this.level.health+12);
+      Object.assign(tank,{team:0,role:i%3,cooldown:1.7+i*.25,yaw:forward,heading:forward});
+      allies.push(tank);
+    }
+    return allies;
+  }
+  isHostile(tank,owner){
+    if(tank.id===owner)return false;
+    return tank.team!==this.tanks[owner]?.team;
+  }
+  respawnPatrol(){
+    this.nextSpawn=this.time+3+this.rand()*4;
+    const slot=this.enemies.find(tank=>!tank.alive);
+    if(!slot)return;
+    for(let i=0;i<36;i++){
+      const angle=this.rand()*Math.PI*2,r=32+this.rand()*26;
+      const x=this.player.x+Math.cos(angle)*r,z=this.player.z+Math.sin(angle)*r;
+      if(this.blocked(x,z,3)||this.tanks.some(tank=>tank.alive&&distance(tank,{x,z})<8)) continue;
+      const team=slot.team,role=slot.role;
+      const heading=Math.atan2(this.player.z-z,this.player.x-x);
+      Object.assign(slot,makeTank(slot.id,x,z,this.level.health),{team,role,heading,yaw:heading,targetId:null,cooldown:2});
+      this.reinforcements++;
+      this.events.push({type:'spawn',x,y:1,z});
+      return;
+    }
   }
   findPickupPosition(near=false) {
     for(let i=0;i<80;i++) {
@@ -139,15 +193,16 @@ export class CombatWorld {
       if(distance(p,item)>3.5) continue;
       this.pickups.splice(i,1);
       let text=PICKUPS[item.kind]?.name;
-      if(item.kind==='coin') {this.coins+=16;text='+16 戰地現金';}
-      if(item.kind==='repair') p.hp=Math.min(p.maxHP,p.hp+30);
-      if(item.kind==='shield') p.shield=Math.min(100,p.shield+42);
-      if(item.kind==='armor') p.mods.armor=Math.min(3,p.mods.armor+1);
-      if(item.kind==='speed') p.mods.speed=Math.min(3,p.mods.speed+1);
-      if(item.kind==='power') p.mods.power=Math.min(3,p.mods.power+1);
+      if(item.kind==='coin') {
+        this.coins+=PICKUP_VALUES.coin;
+        text=`+${PICKUP_VALUES.coin} 戰地現金`;
+      }
+      if(item.kind==='repair') p.hp=Math.min(p.maxHP,p.hp+PICKUP_VALUES.repair);
+      if(item.kind==='shield') p.shield=Math.min(PICKUP_VALUES.maxShield,p.shield+PICKUP_VALUES.shield);
+      if(Object.hasOwn(p.mods,item.kind)) p.mods[item.kind]=Math.min(PICKUP_VALUES.maxStacks,p.mods[item.kind]+1);
       if(item.kind==='ammo') {
-        p.looted[item.weapon]=(p.looted[item.weapon]??0)+4;
-        this.syncAmmo();p.weapon=item.weapon;text=WEAPONS[item.weapon].name+' +4';
+        p.looted[item.weapon]=(p.looted[item.weapon]??0)+PICKUP_VALUES.ammo;
+        this.syncAmmo();p.weapon=item.weapon;text=`${WEAPONS[item.weapon].name} +${PICKUP_VALUES.ammo}`;
       }
       this.events.push({type:'pickup',...item,text});
     }
@@ -202,7 +257,7 @@ export class CombatWorld {
   }
   damage(t,value,weapon,owner) {
     if(!t.alive||value<=0) return 0;
-    const reduced=value*(1-Math.min(.66,t.armor+(t.mods?.armor??0)*.09));
+    const reduced=value*(1-Math.min(.66,t.armor+(t.mods?.armor??0)*PICKUP_VALUES.armor));
     const absorbed=Math.min(t.shield,reduced);
     t.shield-=absorbed;
     const applied=Math.min(t.hp,reduced-absorbed);
@@ -214,20 +269,22 @@ export class CombatWorld {
     if(t.hp<=0) {
       t.alive=false;
       this.events.push({type:'destroy',weapon,x:t.x,y:2,z:t.z,target:t.id});
-      if(t.id!==0) {
-        this.kills++;
-        this.coins+=7;
-        this.spawnPickup(this.rand()<.56?'coin':'ammo',{x:t.x,z:t.z});
+      if(t.id!==0&&t.team!==0) {
+        if(this.tanks[owner]?.team===0){
+          this.kills++;
+          this.coins+=this.patrol?12:7;
+        }
+        this.spawnPickup(this.rand()<.67?'coin':'ammo',{x:t.x,z:t.z});
       }
     }
     return applied;
   }
   projectileImpact(shot,target) {
     const id=shot.weapon,w=WEAPONS[id],p=this.player,human=shot.owner===0;
-    const hostilePower={easy:.39,normal:.41,hard:.46,custom:.40}[this.levelId];
-    const power=human?(1+this.profile.upgrades.power*.12+p.mods.power*.18):hostilePower;
+    const hostilePower={easy:.39,normal:.41,hard:.46,custom:.40,patrol:.41}[this.levelId];
+    const power=human?(1+this.profile.upgrades.power*.12+p.mods.power*PICKUP_VALUES.power):hostilePower;
     this.events.push({type:'impact',weapon:id,x:shot.x,y:Math.max(.35,shot.y),z:shot.z,angle:Math.atan2(shot.vz,shot.vx)});
-    const opponents=human?this.enemies:[p];
+    const opponents=this.tanks.filter(tank=>this.isHostile(tank,shot.owner));
     let hitAmount=0;
     for(const tank of opponents) {
       const dist=distance(tank,shot);
@@ -272,10 +329,10 @@ export class CombatWorld {
       const oldX=s.x,oldZ=s.z;
       s.x+=s.vx*STEP;s.z+=s.vz*STEP;
       s.y+=s.vy*STEP-.5*s.gravity*STEP*STEP;s.vy-=s.gravity*STEP;
-      const target=(s.owner===0?this.enemies:[this.player]).find(t=>t.alive&&!s.touched.has(t.id)&&s.y<4.2&&distance(t,s)<2.8);
+      const target=this.tanks.find(t=>t.alive&&this.isHostile(t,s.owner)&&!s.touched.has(t.id)&&s.y<4.2&&distance(t,s)<2.8);
       const cover=s.y<5&&this.blocked(s.x,s.z);
       if(s.bounces&&cover&&!target) {
-        const obstacle=this.arena.cover.find(([x,z,r])=>Math.hypot(s.x-x,s.z-z)<r);
+        const obstacle=this.obstacles.find(([x,z,r])=>Math.hypot(s.x-x,s.z-z)<r);
         const nx=s.x-(obstacle?.[0]??0),nz=s.z-(obstacle?.[1]??0),len=Math.hypot(nx,nz)||1;
         const dot=(s.vx*nx+s.vz*nz)/len;
         s.vx-=2*dot*nx/len;s.vz-=2*dot*nz/len;s.x=oldX;s.z=oldZ;s.bounces--;
@@ -293,8 +350,8 @@ export class CombatWorld {
     for(let i=this.fields.length-1;i>=0;i--) {
       const f=this.fields[i];
       if(f.until<=this.time){this.fields.splice(i,1);continue;}
-      for(const tank of f.owner===0?this.enemies:[this.player]) {
-        if(!tank.alive||distance(tank,f)>=f.radius) continue;
+      for(const tank of this.tanks) {
+        if(!tank.alive||!this.isHostile(tank,f.owner)||distance(tank,f)>=f.radius) continue;
         if(f.weapon==='fire'||f.weapon==='acid') this.damage(tank,(f.weapon==='fire'?12:8)*STEP*f.power,f.weapon,f.owner);
         if(f.weapon==='time'){tank.slow=this.time+.15;tank.cooldown+=STEP*.75;}
         if(f.weapon==='void'){tank.vx+=(f.x-tank.x)*STEP*5;tank.vz+=(f.z-tank.z)*STEP*5;}
@@ -302,13 +359,21 @@ export class CombatWorld {
     }
   }
   updateAI(t) {
-    const p=this.player,dist=distance(t,p),angle=Math.atan2(p.z-t.z,p.x-t.x);
+    let p=null,closest=Infinity;
+    for(const rival of this.tanks){
+      if(!rival.alive||!this.isHostile(rival,t.id))continue;
+      const cost=distance(t,rival)*(rival.id===0&&this.rules!=='solo'?1.22:1);
+      if(cost<closest){p=rival;closest=cost;}
+    }
+    if(!p)return;
+    t.targetId=p.id;
+    const dist=distance(t,p),angle=Math.atan2(p.z-t.z,p.x-t.x);
     t.yaw=angle;t.elev=0;
     const rangeToHold=t.role===1?36:t.role===2?22:26;
     const approach=dist>rangeToHold?1:dist<rangeToHold-8?-.55:0;
     const strafe=Math.sin(this.time*.85+t.id*1.7)*.65;
     let dx=Math.cos(angle)*approach-Math.sin(angle)*strafe,dz=Math.sin(angle)*approach+Math.cos(angle)*strafe;
-    const blocker=this.arena.cover.find(([x,z,r])=>Math.hypot(t.x+dx*6-x,t.z+dz*6-z)<r+4);
+    const blocker=this.obstacles.find(([x,z,r])=>Math.hypot(t.x+dx*6-x,t.z+dz*6-z)<r+4);
     if(blocker) {
       const away=Math.atan2(t.z-blocker[1],t.x-blocker[0]);
       const side=Math.sin(angle-away)>=0?1:-1;
@@ -317,7 +382,7 @@ export class CombatWorld {
     }
     this.move(t,dx,dz,this.level.speed*(t.role===1?.85:1.08));
     if(dist>65||t.cooldown>0) return;
-    const canSee=!this.arena.cover.some(([x,z,r])=>{
+    const canSee=!this.obstacles.some(([x,z,r])=>{
       const ax=p.x-t.x,az=p.z-t.z;
       const f=range(((x-t.x)*ax+(z-t.z)*az)/(dist**2||1),0,1);
       return Math.hypot(t.x+ax*f-x,t.z+az*f-z)<r;
@@ -342,10 +407,10 @@ export class CombatWorld {
     if(input.aim&&distance(p,input.aim)>1) p.yaw=Math.atan2(input.aim.z-p.z,input.aim.x-p.x);
     const l=WEAPONS[p.weapon].trajectory==='直射'?null:this.lob(p,p.weapon,input.aim);
     p.elev=l?Math.atan2(l.vy,WEAPONS[p.weapon].speed):0;
-    this.move(p,input.x||0,input.z||0,18*(1+this.profile.upgrades.speed*.08+p.mods.speed*.15));
+    this.move(p,input.x||0,input.z||0,18*(1+this.profile.upgrades.speed*.08+p.mods.speed*PICKUP_VALUES.speed));
     this.collect();
     if(input.fire) this.fire(p,p.weapon,p.yaw,input.aim);
-    for(const t of this.enemies) if(t.alive)this.updateAI(t);
+    for(const t of this.tanks) if(t.id&&t.alive)this.updateAI(t);
     this.updateShots();
     this.updateFields();
     if(this.pulse>0&&this.time>=this.pulse) {
@@ -363,8 +428,9 @@ export class CombatWorld {
       if(this.pickups.length<20) this.spawnPickup(types[Math.floor(this.rand()*types.length)],this.findPickupPosition());
       this.nextPickup=this.time+3+this.rand()*2.5;
     }
+    if(this.patrol&&this.time>=this.nextSpawn)this.respawnPatrol();
     if(!p.alive)this.result='defeat';
-    else if(this.kills===this.enemyCount)this.result='victory';
+    else if(!this.patrol&&this.enemies.every(tank=>!tank.alive))this.result='victory';
   }
   settle() {
     if(this.settled)return 0;
