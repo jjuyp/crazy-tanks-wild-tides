@@ -7,10 +7,11 @@ import {CombatUI} from './realtime-ui.js';
 import {CombatAudio} from './realtime-audio.js';
 
 const app=document.querySelector('#app');
-app.innerHTML='<div class="battle-canvas" id="battle-canvas"></div><div id="battle-ui"></div><div class="battle-feedback" aria-hidden="true"></div><div class="battle-loot-label" aria-hidden="true" hidden></div>';
+app.innerHTML='<div class="battle-canvas" id="battle-canvas"></div><div id="battle-ui"></div><div class="battle-feedback" aria-hidden="true"></div><div class="battle-loot-label" aria-hidden="true" hidden><i></i><span></span><small></small></div>';
 const canvasHost=document.querySelector('#battle-canvas');
 const feedback=document.querySelector('.battle-feedback');
 const lootLabel=document.querySelector('.battle-loot-label');
+const [lootIcon,lootName,lootDistance]=lootLabel.children;
 const threatLabel=document.createElement('span');
 threatLabel.className='battle-threat';
 threatLabel.textContent='➤';
@@ -32,6 +33,7 @@ const keys=new Set();
 const pointer={active:false,x:0,y:0,fire:false};
 const touchMove={x:0,z:0};
 const touchAim={x:0,z:0};
+const touchLook={id:null,x:0,y:0};
 const weaponIds=Object.keys(WEAPONS);
 let world, mode='menu', levelId='easy', enemyCount=4;
 const cameraModes=['overhead','third','first'];
@@ -86,6 +88,7 @@ function spend(operation,id) {
 function resetInput(){
   keys.clear();touchMove.x=touchMove.z=touchAim.x=touchAim.z=0;
   pointer.fire=touchFire=shotTap=false;pointer.active=false;
+  stopTouchLook();
   if(document.pointerLockElement===view.canvas)document.exitPointerLock();
 }
 function runSeed(){return seedOverride??crypto.getRandomValues(new Uint32Array(1))[0];}
@@ -105,6 +108,7 @@ function start(id,count,rules=matchRules){
 }
 function cycleCamera(){
   if(mode!=='play')return cameraMode;
+  stopTouchLook();
   cameraMode=cameraModes[(cameraModes.indexOf(cameraMode)+1)%cameraModes.length];
   lookYaw=world.player.yaw;
   lookPitch=cameraMode==='first'?.085:0;
@@ -137,6 +141,10 @@ function chooseWeapon(step){
   const index=allowed.indexOf(world.player.weapon);
   actions.selectWeapon(allowed[(index+step+allowed.length)%allowed.length]);
 }
+function rotateLook(yaw,pitch){
+  lookYaw+=yaw;
+  lookPitch=Math.max(-.25,Math.min(.42,lookPitch+pitch));
+}
 function input(){
   const x=(keys.has('KeyD')||keys.has('ArrowRight')?1:0)-(keys.has('KeyA')||keys.has('ArrowLeft')?1:0)+touchMove.x;
   const z=(keys.has('KeyS')||keys.has('ArrowDown')?1:0)-(keys.has('KeyW')||keys.has('ArrowUp')?1:0)+touchMove.z;
@@ -144,8 +152,8 @@ function input(){
   const fire=pointer.fire||touchFire||keys.has('Space')||shotTap;
   if(cameraMode!=='overhead'){
     const keyboardTurn=(keys.has('ArrowRight')?1:0)-(keys.has('ArrowLeft')?1:0);
-    lookYaw+=(touchAim.x*2.45+keyboardTurn*1.9)*STEP;
-    lookPitch=Math.max(-.25,Math.min(.42,lookPitch+touchAim.z*STEP*1.25));
+    const stick=touchLook.id===null;
+    rotateLook(((stick?touchAim.x:0)*2.45+keyboardTurn*1.9)*STEP,stick?touchAim.z*STEP*1.25:0);
     view.setCameraPitch?.(lookPitch);
     const dx=Math.cos(lookYaw),dz=Math.sin(lookYaw);
     const distance=Math.max(12,Math.min(77,38-lookPitch*54));
@@ -160,7 +168,11 @@ function input(){
 function handleEvents(){
   for(const e of world.events) {
     vfx.trigger(e);view.event(e);audio.play(e,world.player);
-    if(e.type==='hit'&&e.target===0)flashTime=.21;
+    if(e.type==='hit'&&e.target===0){
+      flashTime=.21;
+      const angle=worldBearing(e.sourceX,e.sourceZ);
+      if(Number.isFinite(angle))ui.showHitDirection?.(angle,Math.min(1,.45+(e.value+e.absorbed)/60));
+    }
     if(e.type==='hit'&&e.value+e.absorbed>=1){
       const label=damageLabels.find(item=>item.life<=0)??damageLabels[0];
       label.life=.65;label.x=e.x;label.z=e.z;
@@ -171,6 +183,16 @@ function handleEvents(){
     if(e.type==='warning'&&e.weapon==='thunder')ui.notify('能源脈衝預警｜離開中央區域');
   }
   world.events.length=0;
+}
+function worldBearing(x,z){
+  const p=world.player,dx=x-p.x,dz=z-p.z;
+  if(!Number.isFinite(dx+dz)||dx*dx+dz*dz<.25)return NaN;
+  if(cameraMode!=='overhead'){
+    const forwardX=Math.cos(p.yaw),forwardZ=Math.sin(p.yaw);
+    return Math.atan2(-dx*forwardX-dz*forwardZ,-dx*forwardZ+dz*forwardX);
+  }
+  const origin=view.project(p.x,p.z,0),source=view.project(x,z,0);
+  return Math.atan2(source.y-origin.y,source.x-origin.x);
 }
 function drawDamage(dt){
   for(const label of damageLabels){
@@ -191,16 +213,20 @@ function drawOffscreenThreat(){
   for(const shot of world.projectiles){
     if(!world.isHostile(p,shot.owner)||shot.y>8)continue;
     const dx=p.x-shot.x,dz=p.z-shot.z;
+    const vz=shot.vz-p.vz,vx=shot.vx-p.vx;
+    const arrival=(dx*vx+dz*vz)/(vx*vx+vz*vz||1);
     const dist=Math.hypot(dx,dz);
-    if(dist>=nearest||(dx*shot.vx+dz*shot.vz)<=0)continue;
+    if(dist>=nearest||arrival<=0||arrival>Math.min(.55,shot.life-shot.age)||Math.hypot(dx-arrival*vx,dz-arrival*vz)>4.5)continue;
+    const contactHeight=shot.y+shot.vy*arrival-.5*shot.gravity*arrival**2;
+    if(contactHeight<.2||contactHeight>4.2)continue;
     const point=view.project(shot.x,shot.z,shot.y);
     if(point.visible&&point.x>=20&&point.x<=innerWidth-20&&point.y>=115&&point.y<=innerHeight-120)continue;
-    nearest=dist;incoming=point;
+    nearest=dist;incoming=shot;
   }
   if(!incoming)return;
   const center=cameraMode==='first'?{x:innerWidth/2,y:innerHeight/2}:view.project(p.x,p.z,1.4);
-  const direction=incoming.visible?1:-1;
-  const angle=Math.atan2((incoming.y-center.y)*direction,(incoming.x-center.x)*direction);
+  const angle=worldBearing(incoming.x,incoming.z);
+  if(!Number.isFinite(angle))return;
   const x=Math.max(24,Math.min(innerWidth-24,center.x+Math.cos(angle)*75));
   const y=Math.max(130,Math.min(innerHeight-145,center.y+Math.sin(angle)*75));
   threatLabel.style.transform=`translate(${x}px,${y}px) translate(-50%,-50%) rotate(${angle}rad)`;
@@ -209,19 +235,26 @@ function drawOffscreenThreat(){
 function showNearbyLoot(){
   lootLabel.hidden=true;
   if(mode!=='play') return;
-  let pickup,nearest=16**2;
+  let pickup,point,nearest=22**2;
   for(const item of world.pickups){
     const d=(item.x-world.player.x)**2+(item.z-world.player.z)**2;
-    if(d<nearest){nearest=d;pickup=item;}
+    if(d>=nearest)continue;
+    const projected=view.project(item.x,item.z,3.85);
+    if(!projected.visible||projected.x<50||projected.x>innerWidth-50||projected.y<112||projected.y>innerHeight-138)continue;
+    nearest=d;pickup=item;point=projected;
   }
   if(!pickup)return;
-  const point=view.project(pickup.x,pickup.z,4.9);
-  if(!point.visible||point.x<50||point.x>innerWidth-50||point.y<146||point.y>innerHeight-162)return;
   const metadata=pickup.weapon?WEAPONS[pickup.weapon]:PICKUPS[pickup.kind];
   lootLabel.hidden=false;
-  lootLabel.textContent=pickup.weapon?`${metadata.name} +${PICKUP_VALUES.ammo}`:metadata.name;
-  lootLabel.style.color='#'+metadata.color.toString(16).padStart(6,'0');
-  lootLabel.style.transform=`translate(${point.x}px,${point.y}px) translate(-50%,-100%)`;
+  if(lootName.textContent!==metadata.name){
+    lootIcon.textContent=metadata.icon;
+    lootName.textContent=metadata.name;
+    lootLabel.style.setProperty('--loot-color','#'+metadata.color.toString(16).padStart(6,'0'));
+  }
+  const detail=pickup.weapon?`+${PICKUP_VALUES.ammo}`:`${Math.round(Math.sqrt(nearest))} m`;
+  if(lootDistance.textContent!==detail)lootDistance.textContent=detail;
+  const labelX=Math.max(84,Math.min(innerWidth-84,point.x));
+  lootLabel.style.transform=`translate(${labelX}px,${point.y}px) translate(-50%,-100%)`;
 }
 function frame(now){
   const dt=Math.min(.09,(now-clock)/1000);clock=now;
@@ -240,7 +273,7 @@ function frame(now){
     if(mode==='play'&&now>=nextUi){nextUi=now+55;ui.refresh(world,profile);}
   }
   const activeDt=mode==='paused'||screenshotPause?0:dt;
-  vfx.update(activeDt,world);
+  vfx.update(activeDt,world,cameraMode==='first'&&mode!=='menu');
   audio.update(world.player, mode==='play'&&!screenshotPause);
   view.render(world,activeDt);
   renderedFrames++;
@@ -283,13 +316,37 @@ window.addEventListener('pointermove',event=>{
   if(mode!=='play'||event.pointerType==='touch')return;
   if(cameraMode!=='overhead'){
     if(document.pointerLockElement!==view.canvas&&event.target.closest?.('button,input,select,a,[role="dialog"]'))return;
-    lookYaw+=Math.max(-100,Math.min(100,event.movementX||0))*.0038;
-    lookPitch=Math.max(-.25,Math.min(.42,lookPitch+(event.movementY||0)*.0027));
+    rotateLook(Math.max(-100,Math.min(100,event.movementX||0))*.0038,(event.movementY||0)*.0027);
     return;
   }
   pointer.x=event.clientX;pointer.y=event.clientY;pointer.active=true;
   ui.cursor?.(pointer.x,pointer.y,true);
 });
+function stopTouchLook(){
+  const {id}=touchLook;
+  touchLook.id=null;
+  if(id!==null&&view.canvas.hasPointerCapture(id))view.canvas.releasePointerCapture(id);
+}
+view.canvas.addEventListener('pointerdown',event=>{
+  if(mode!=='play'||cameraMode!=='third'||event.pointerType!=='touch'||touchLook.id!==null)return;
+  event.preventDefault();
+  touchLook.id=event.pointerId;
+  touchLook.x=event.clientX;
+  touchLook.y=event.clientY;
+  view.canvas.setPointerCapture(event.pointerId);
+});
+view.canvas.addEventListener('pointermove',event=>{
+  if(event.pointerId!==touchLook.id)return;
+  rotateLook((event.clientX-touchLook.x)*.0075,(event.clientY-touchLook.y)*.0048);
+  touchLook.x=event.clientX;
+  touchLook.y=event.clientY;
+});
+view.canvas.addEventListener('contextmenu',event=>{
+  if(mode==='play'&&cameraMode==='third')event.preventDefault();
+});
+for(const type of ['pointerup','pointercancel','lostpointercapture']){
+  view.canvas.addEventListener(type,event=>{if(event.pointerId===touchLook.id)stopTouchLook();});
+}
 function firePointer(event){
   if(mode!=='play'||event.pointerType==='touch'||event.button!==0)return;
   if(event.target.closest('button,input,select,a,[role="dialog"]')) return;
@@ -300,8 +357,11 @@ function firePointer(event){
   pointer.x=event.clientX;pointer.y=event.clientY;pointer.active=true;pointer.fire=true;shotTap=true;
 }
 app.addEventListener('pointerdown',firePointer);
-window.addEventListener('pointerup',()=>pointer.fire=false);
-window.addEventListener('pointercancel',()=>pointer.fire=false);
+function releaseFirePointer(event){
+  if(event.pointerType!=='touch')pointer.fire=false;
+}
+window.addEventListener('pointerup',releaseFirePointer);
+window.addEventListener('pointercancel',releaseFirePointer);
 document.addEventListener('pointerlockchange',()=>{if(!document.pointerLockElement)pointer.fire=false;});
 window.addEventListener('blur',()=>{resetInput();if(mode==='play')pause();});
 document.addEventListener('visibilitychange',()=>{if(document.hidden&&mode==='play')pause();});
@@ -331,7 +391,7 @@ if(new URLSearchParams(location.search).has('qa')) {
     opponents:()=>world.enemies.filter(tank=>tank.alive).map(({x,z,hp})=>({x,z,hp})),
     inspect:()=>({mode,position:{x:world.player.x,z:world.player.z},hp:world.player.hp,ammo:{...world.player.ammo},weapon:world.player.weapon,
       shots:world.shots,kills:world.kills,coins:world.coins,time:world.time,enemyCount:world.enemyCount,levelId:world.levelId,
-      rules:world.rules,patrol:world.patrol,reinforcements:world.reinforcements,camera:cameraMode,yaw:world.player.yaw,
+      rules:world.rules,patrol:world.patrol,reinforcements:world.reinforcements,camera:cameraMode,yaw:world.player.yaw,pitch:lookPitch,
       teams:world.tanks.map(({id,team,alive,targetId})=>({id,team,alive,targetId})),
       stock:{...profile.stock},balance:profile.coins,stats:view.stats}),
   };

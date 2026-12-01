@@ -7,8 +7,8 @@ const levelArt = {easy:'shore', normal:'ridge', hard:'fort', custom:'custom', pa
 const upgradeIcons = {power:'✦', armor:'⬟', health:'✚', speed:'»'};
 const cameraModes = {
   overhead:{name:'俯視',icon:'⌂',desc:'從上方觀察敵車、掩體和地面補給。'},
-  first:{name:'第一人稱',icon:'⊕',desc:'從駕駛位置瞄準，視野中央的準星指向砲口。'},
-  third:{name:'第三人稱',icon:'◉',desc:'從車後跟拍，能同時看到自己的砲塔與前方地形。'},
+  first:{name:'第一人稱',icon:'⊕',desc:'從駕駛位置瞄準，準星弧線顯示裝填進度。'},
+  third:{name:'第三人稱',icon:'◉',desc:'從車後跟拍。移動滑鼠或按住右鍵拖曳可轉向，觸控時直接拖曳戰場畫面。'},
 };
 const combatRules = {
   'free-for-all':{name:'各自混戰',desc:'每輛坦克都有自己的陣營，敵方 AI 也會交火。'},
@@ -50,11 +50,13 @@ export class CombatUI {
     this.actions = actions;
     this.element = document.createElement('div');
     this.element.className = 'rt-ui';
-    this.element.innerHTML = '<section class="rt-screen"></section><div class="rt-overlay" hidden></div><div class="rt-toasts" aria-live="polite"></div><div class="rt-reticle" aria-hidden="true" hidden><i></i></div>';
+    this.element.innerHTML = '<section class="rt-screen"></section><div class="rt-overlay" hidden></div><div class="rt-toasts" aria-live="polite"></div><div class="rt-reticle" aria-hidden="true" hidden><i></i><span></span></div><div class="rt-hit-direction" aria-hidden="true"><i></i></div>';
     container.append(this.element);
     this.screen = this.element.querySelector('.rt-screen');
     this.overlay = this.element.querySelector('.rt-overlay');
     this.crosshair = this.element.querySelector('.rt-reticle');
+    this.hitDirection = this.element.querySelector('.rt-hit-direction');
+    this.reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
     this.toasts = this.element.querySelector('.rt-toasts');
     this.selectedLevel = 'easy';
     this.enemyCount = LEVELS.custom?.enemies || 6;
@@ -372,7 +374,7 @@ export class CombatUI {
     } else if (this.guideTab === 'ammo') {
       content = `<div class="rt-guide-grid">${Object.values(WEAPONS).map(weapon => `<article class="rt-guide-card" style="--item:${weaponColor(weapon.color)}"><i class="rt-guide-ammo" aria-hidden="true">${escapeHTML(weapon.icon)}</i><div><h3>${escapeHTML(weapon.name)} <small>${escapeHTML(weapon.trajectory)}</small></h3><p>${escapeHTML(weapon.desc)}</p></div></article>`).join('')}</div>`;
     } else {
-      content = `<div class="rt-guide-controls"><section><h3>鍵盤與滑鼠</h3><p><kbd>WASD</kbd> 移動，滑鼠瞄準。長按左鍵或 <kbd>空白鍵</kbd> 連射，按 <kbd>Q</kbd>／<kbd>E</kbd> 換彈，<kbd>H</kbd> 使用急救包，<kbd>Esc</kbd> 暫停。</p></section><section><h3>觸控</h3><p>左搖桿移動，右搖桿瞄準，按住右搖桿連射。點一下畫面上方的視角按鈕切換視角。</p></section></div>
+      content = `<div class="rt-guide-controls"><section><h3>鍵盤與滑鼠</h3><p><kbd>WASD</kbd> 移動，滑鼠瞄準。長按左鍵或 <kbd>空白鍵</kbd> 連射，按 <kbd>Q</kbd>／<kbd>E</kbd> 換彈，<kbd>H</kbd> 使用急救包，<kbd>Esc</kbd> 暫停。</p></section><section><h3>觸控</h3><p>左搖桿移動，右搖桿瞄準與連射。點上方按鈕切到第三人稱後，可用手指拖曳戰場畫面轉動視角。</p></section></div>
         <h3 class="rt-guide-heading">切換視角 <kbd>V</kbd></h3><div class="rt-guide-variants">${Object.values(cameraModes).map(mode => `<article><i aria-hidden="true">${mode.icon}</i><div><h3>${mode.name}</h3><p>${mode.desc}</p></div></article>`).join('')}</div>
         <h3 class="rt-guide-heading">選擇交戰規則</h3><div class="rt-guide-variants">${Object.values(combatRules).map(rule => `<article><div><h3>${rule.name}</h3><p>${rule.desc}</p></div></article>`).join('')}</div>
         <h3 class="rt-guide-heading">無限巡遊</h3><p>沿島上道路自由探索，敵車會在不同位置出現，補給也會陸續刷新。沒有通關倒數，可從暫停選單返回基地，將本場金幣帶回車庫。</p>`;
@@ -406,6 +408,7 @@ export class CombatUI {
   }
 
   showDialog(title, copy, actions, extra='', className='') {
+    this.hitDirectionAnimation?.cancel();
     this.screen.inert = true;
     this.overlay.hidden = false;
     this.cursor(0,0,false);
@@ -415,6 +418,7 @@ export class CombatUI {
   }
 
   dismiss() {
+    this.hitDirectionAnimation?.cancel();
     this.guideOpen = false;
     this.screen.inert = false;
     this.overlay.hidden = true;
@@ -432,6 +436,10 @@ export class CombatUI {
     const owned = p.weapon === 'shell' ? Infinity : p.ammo?.[p.weapon] ?? 0;
     const ready = 1 - clamp((p.cooldown || 0) / (weapon.cooldown || .6),0,1);
     this.cooldown.style.transform = `scaleX(${ready})`;
+    if (this.cameraMode !== 'overhead') {
+      this.crosshair.classList.toggle('loading', ready < 1);
+      this.crosshair.style.setProperty('--rt-reload-angle', `${Math.round(ready * 360)}deg`);
+    }
     const frameTime = Math.floor(world.time * 12);
     if (frameTime === this.lastRefresh && this.lastWeapon === p.weapon) return;
     this.lastRefresh = frameTime;
@@ -456,6 +464,7 @@ export class CombatUI {
     this.refs.mods.hidden = !mods;
     if (this.lastWeapon !== p.weapon) {
       this.lastWeapon = p.weapon;
+      this.crosshair.classList.toggle('lobbed', weapon.trajectory !== '直射');
       this.set('weaponIcon',weapon.icon);
       this.set('weaponName',weapon.name);
       this.set('trajectory', weapon.trajectory === '直射' ? '直射' : `${weapon.trajectory}・拋物線`);
@@ -533,6 +542,17 @@ export class CombatUI {
     window.setTimeout(() => note.remove(),2700);
   }
 
+  showHitDirection(angleRadians, strength = 1) {
+    if (this.page !== 'hud' || !this.overlay.hidden || !Number.isFinite(angleRadians) || !Number.isFinite(strength) || strength <= 0) return;
+    this.hitDirectionAnimation?.cancel();
+    this.hitDirection.style.rotate = `${angleRadians}rad`;
+    const opacity = .48 + clamp(strength, 0, 1) * .52;
+    const frames = this.reducedMotion.matches
+      ? [{opacity}, {opacity}]
+      : [{opacity}, {opacity, offset: .4}, {opacity: 0}];
+    this.hitDirectionAnimation = this.hitDirection.animate(frames, {duration: 820, easing: 'ease-out'});
+  }
+
   setCameraMode(mode) {
     if (!cameraModes[mode]) return;
     this.cameraMode = mode;
@@ -544,12 +564,11 @@ export class CombatUI {
       control.setAttribute('aria-label', control.title);
     }
     this.crosshair.classList.toggle('centered', mode !== 'overhead');
-    this.cursor(0,0,false);
+    this.cursor(0,0,false,mode!=='overhead');
   }
 
-  cursor(x,y,visible) {
-    const centered = this.cameraMode !== 'overhead';
-    this.crosshair.hidden = (!visible && !centered) || this.page !== 'hud' || !this.overlay.hidden;
+  cursor(x,y,visible,centerFallback=false) {
+    this.crosshair.hidden = (!visible && !centerFallback) || this.page !== 'hud' || !this.overlay.hidden;
     this.crosshair.classList.toggle('projected', visible);
     if (!this.crosshair.hidden) this.crosshair.style.transform = visible ? `translate(${x}px,${y}px)` : '';
   }

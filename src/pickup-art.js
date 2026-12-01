@@ -4,12 +4,14 @@ import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
 
 const box = new RoundedBoxGeometry(1, 1, 1, 1, .08);
 const disk = new T.CylinderGeometry(1, 1, 1, 24).rotateX(Math.PI / 2);
+const pin = new T.CylinderGeometry(1, 1, 1, 6).rotateX(Math.PI / 2);
 const shell = new T.LatheGeometry([
-  new T.Vector2(0, -.5), new T.Vector2(.2, -.5), new T.Vector2(.2, .24),
-  new T.Vector2(.14, .4), new T.Vector2(0, .52),
+  new T.Vector2(0, -.56), new T.Vector2(.25, -.56), new T.Vector2(.25, -.44),
+  new T.Vector2(.20, -.44), new T.Vector2(.20, .15), new T.Vector2(.18, .25),
+  new T.Vector2(.11, .45), new T.Vector2(0, .59),
 ], 10);
-const dark = new T.MeshStandardMaterial({color:0x222831, roughness:.51, metalness:.36});
-const enamel = new T.MeshStandardMaterial({color:0xfff3e1, roughness:.31, metalness:.12});
+const dark = new T.MeshStandardMaterial({color:0x17242a, roughness:.57, metalness:.35});
+const enamel = new T.MeshStandardMaterial({color:0xf4e3bc, roughness:.38, metalness:.45});
 const set = {};
 
 function silhouette(points) {
@@ -22,6 +24,12 @@ const plate = silhouette([[-.81,.44],[-.81,-.38],[-.47,-.61],[.47,-.61],[.81,-.3
 const chevron = silhouette([[-.85,-.28],[-.85,.14],[0,.65],[.85,.14],[.85,-.28],[0,.14]]);
 const lightning = silhouette([[-.11,.94],[-.72,-.07],[-.13,-.07],[-.39,-.92],[.73,.31],[.12,.27],[.48,.94]]);
 const cross = silhouette([[-.17,.53],[-.17,.17],[-.53,.17],[-.53,-.17],[-.17,-.17],[-.17,-.53],[.17,-.53],[.17,-.17],[.53,-.17],[.53,.17],[.17,.17],[.17,.53]]);
+const diamond = silhouette([[0,-1],[.65,0],[0,1],[-.65,0]]);
+
+const coinReeding=Array.from({length:12},(_,index)=>{
+  const angle=index*Math.PI/6;
+  return ['through',box,Math.cos(angle)*.80,Math.sin(angle)*.80,.24,.14,.052,.085,angle];
+});
 
 function medallion(parts) {
   const transform=new T.Object3D();
@@ -51,50 +59,59 @@ function assemble(parts) {
 
 const parts = {
   coin:[
-    ['base',disk,0,0,0,.97,.97,.3],
-    ['body',disk,0,0,0,.88,.88,.38],
-    ['base',disk,0,0,0,.71,.71,.41],
-    ['body',disk,0,0,0,.66,.66,.46],
-    ['through',disk,0,0,.27,.25,.25,.09],
-    ['through',box,0,0,.32,.09,.98,.08,Math.PI*.25],
+    ['base',disk,0,0,0,.97,.97,.34],
+    ['body',disk,0,0,0,.91,.91,.44],
+    ['base',disk,0,0,0,.70,.70,.48],
+    ['body',disk,0,0,0,.63,.63,.51],
+    ['through',diamond,0,0,.29,.48,.55,.46],
+    ['through',box,0,0,.34,.047,.78,.07,Math.PI*.25],
+    ...coinReeding,
   ],
   repair:[
     ['base',box,0,-.1,0,1.85,1.35,.61],
     ['body',box,0,-.1,0,1.68,1.19,.71],
-    ['detail',box,0,.72,0,.71,.2,.39],
-    ['base',box,0,.62,0,.32,.23,.41],
-    ['through',cross,0,-.1,.39,.86,.86,.42],
+    ['base',box,0,.76,0,.83,.16,.35],
+    ...[-.35,.35].map(x=>['base',box,x,.61,0,.16,.26,.35]),
+    ...[-.70,.70].flatMap(x=>[-.47,.31].map(y=>['through',pin,x,y,.38,.085,.085,.13])),
+    ['through',cross,0,-.1,.46,.88,.88,.53],
   ],
   shield:[
     ['base',shield,0,0,0,1.2,1.2,2.8],
     ['body',shield,0,0,0,1.03,1.03,3.2],
-    ['through',shield,0,.045,.34,.48,.48,.63],
+    ['through',shield,0,.035,.39,.53,.53,.65],
+    ...[-.50,.50].map(x=>['through',pin,x,.42,.34,.078,.078,.14]),
   ],
   armor:[
     ['base',plate,0,.24,0,1.13,1,2.4],
     ['body',plate,0,.24,0,1,1,2.8],
     ['base',plate,0,-.32,0,1.17,.9,3],
     ['body',plate,0,-.32,0,1,.73,3.4],
-    ...[-.59,.59].flatMap(x=>[.47,-.33].map(y=>['through',disk,x,y,.28,.1,.1,.13])),
+    ...[-.59,.59].flatMap(x=>[.47,-.33].map(y=>['through',pin,x,y,.35,.115,.115,.16])),
+    ['through',box,0,.27,.43,.58,.079,.11,.16],
+    ['through',box,0,-.32,.43,.48,.071,.11,.16],
   ],
   speed:[
     ['base',chevron,0,.42,0,1.16,.86,2.8],
     ['base',chevron,0,-.42,0,1.16,.86,2.8],
     ['body',chevron,0,.42,0,1,.71,3.3],
     ['body',chevron,0,-.42,0,1,.71,3.3],
-    ['through',chevron,0,.42,.34,.63,.34,.55],
+    ['through',chevron,0,.46,.38,.68,.40,.62],
+    ['through',chevron,0,-.37,.38,.65,.34,.56],
   ],
   power:[
     ['base',lightning,0,0,0,1.12,1.12,2.5],
     ['body',lightning,0,0,0,.96,.99,3],
-    ['through',lightning,0,-.015,.33,.52,.64,.46],
+    ['through',lightning,0,-.015,.40,.51,.66,.52],
+    ['through',pin,-.36,.39,.33,.102,.102,.16],
+    ['through',pin,.30,-.21,.33,.102,.102,.16],
   ],
   ammo:[
     ['base',box,0,-.43,0,1.91,.8,.68],
     ['body',box,0,-.42,0,1.74,.62,.76],
     ['base',box,0,-.31,0,1.94,.17,.81],
-    ...[-.55,0,.55].map((x,i)=>['detail',shell,x,.34+i%2*.18,0,1,1.06,1,i===0?.15:i===2?-.15:0]),
-    ...[-.49,0,.49].map(x=>['through',box,x,-.53,.39,.16,.22,.09]),
+    ...[-.54,0,.54].map((x,i)=>['detail',shell,x,.28+i%2*.18,0,1.04,1.10,1.04,i===0?.16:i===2?-.16:0]),
+    ...[-.49,0,.49].map(x=>['through',pin,x,-.5,.44,.10,.10,.13]),
+    ['through',box,0,-.27,.45,1.55,.093,.075],
   ],
 };
 

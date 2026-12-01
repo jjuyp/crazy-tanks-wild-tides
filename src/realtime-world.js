@@ -10,9 +10,9 @@ export const PICKUP_VALUES = Object.freeze({
   coin:16,repair:30,shield:42,maxShield:100,armor:.09,speed:.15,power:.18,ammo:4,maxStacks:3,
 });
 export const PICKUPS = {
-  coin:{name:'戰地現金',color:0xffd276},repair:{name:'緊急維修',color:0x87ef9e},
-  shield:{name:'能量護盾',color:0x72e4ff},armor:{name:'附加裝甲',color:0xffbf77},
-  speed:{name:'引擎增壓',color:0x6df3cb},power:{name:'火控強化',color:0xf98289},
+  coin:{name:'戰地現金',color:0xffd276,icon:'◈'},repair:{name:'緊急維修',color:0x87ef9e,icon:'✚'},
+  shield:{name:'能量護盾',color:0x72e4ff,icon:'⬟'},armor:{name:'附加裝甲',color:0xffbf77,icon:'▰'},
+  speed:{name:'引擎增壓',color:0x6df3cb,icon:'»'},power:{name:'火控強化',color:0xf98289,icon:'ϟ'},
 };
 
 export function newProfile() {
@@ -264,7 +264,9 @@ export class CombatWorld {
     t.hp-=applied;
     if(value>=4||absorbed>.3) {
       t.hit=this.time+.19;
-      this.events.push({type:'hit',weapon,x:t.x,y:2.1,z:t.z,target:t.id,value:applied,absorbed});
+      const source=this.tanks[owner];
+      this.events.push({type:'hit',weapon,x:t.x,y:2.1,z:t.z,target:t.id,value:applied,absorbed,
+        sourceX:source?.x??0,sourceZ:source?.z??0});
     }
     if(t.hp<=0) {
       t.alive=false;
@@ -283,7 +285,8 @@ export class CombatWorld {
     const id=shot.weapon,w=WEAPONS[id],p=this.player,human=shot.owner===0;
     const hostilePower={easy:.39,normal:.41,hard:.46,custom:.40,patrol:.41}[this.levelId];
     const power=human?(1+this.profile.upgrades.power*.12+p.mods.power*PICKUP_VALUES.power):hostilePower;
-    this.events.push({type:'impact',weapon:id,x:shot.x,y:Math.max(.35,shot.y),z:shot.z,angle:Math.atan2(shot.vz,shot.vx)});
+    const impact={type:'impact',weapon:id,x:shot.x,y:Math.max(.35,shot.y),z:shot.z,angle:Math.atan2(shot.vz,shot.vx)};
+    this.events.push(impact);
     const opponents=this.tanks.filter(tank=>this.isHostile(tank,shot.owner));
     let hitAmount=0;
     for(const tank of opponents) {
@@ -309,7 +312,11 @@ export class CombatWorld {
         }
       }
     }
-    if(id==='drain'&&human) p.hp=Math.min(p.maxHP,p.hp+hitAmount*.48);
+    if(id==='drain'&&human&&hitAmount>0){
+      const prior=p.hp;
+      p.hp=Math.min(p.maxHP,p.hp+hitAmount*.48);
+      if(p.hp>prior)impact.end={x:p.x,y:1.7,z:p.z};
+    }
     if(['fire','acid','time','void'].includes(id)) {
       this.fields.push({id:++this.serial,weapon:id,x:shot.x,z:shot.z,radius:w.radius,
         power,owner:shot.owner,until:this.time+(id==='void'?1.8:4.1)});
@@ -336,7 +343,7 @@ export class CombatWorld {
         const nx=s.x-(obstacle?.[0]??0),nz=s.z-(obstacle?.[1]??0),len=Math.hypot(nx,nz)||1;
         const dot=(s.vx*nx+s.vz*nz)/len;
         s.vx-=2*dot*nx/len;s.vz-=2*dot*nz/len;s.x=oldX;s.z=oldZ;s.bounces--;
-        this.events.push({type:'impact',weapon:s.weapon,x:s.x,y:s.y,z:s.z});
+        this.events.push({type:'impact',weapon:s.weapon,x:s.x,y:s.y,z:s.z,angle:Math.atan2(s.vz,s.vx)});
         continue;
       }
       if(target||cover||s.y<.2||s.age>=s.life) {

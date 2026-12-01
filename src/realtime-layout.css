@@ -9,18 +9,41 @@
   box-shadow: inset 0 0 6rem 1rem #fa4a20;
 }
 .battle-loot-label {
+  --loot-color: #ffdc9e;
   position: fixed;
   left: 0;
   top: 0;
   z-index: 2;
   pointer-events: none;
-  background: #12292eea;
-  padding: .24rem .5rem;
-  border: 1px solid currentColor;
+  display: inline-flex;
+  align-items: center;
+  gap: .38rem;
+  color: #f8f0df;
+  background: #142125f5;
+  padding: .18rem .42rem .18rem .25rem;
+  border: 1px solid color-mix(in srgb, var(--loot-color) 72%, #263139);
   border-radius: .3rem;
   font-size: .72rem;
+  font-weight: 700;
   white-space: nowrap;
   box-shadow: 0 2px 8px #08141980;
+}
+.battle-loot-label[hidden] { display: none; }
+.battle-loot-label i {
+  display: grid;
+  place-items: center;
+  width: 1.24rem;
+  height: 1.12rem;
+  border-radius: .15rem;
+  background: color-mix(in srgb, var(--loot-color) 22%, #18262a);
+  color: var(--loot-color);
+  font-size: .82rem;
+  font-style: normal;
+}
+.battle-loot-label small {
+  color: var(--loot-color);
+  font-size: .64rem;
+  font-variant-numeric: tabular-nums;
 }
 .battle-damage {
   position: fixed;

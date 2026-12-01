@@ -8,19 +8,19 @@ import {PICKUPS} from './realtime-world.js';
 import {pickupArt} from './pickup-art.js';
 
 const PALETTE={
-  easy:{sand:0xc7a679,earth:0x807057,route:0xa48363,sea:0x156772,foam:0xc7eee1,mist:0xa4c7c8,zenith:0x447ba6,roof:0xb57a58,signal:0xffb875},
-  normal:{sand:0x827157,earth:0x51443c,route:0x524442,sea:0x235d68,foam:0x89b1a4,mist:0xa2aaa2,zenith:0x596b72,roof:0x8c4f37,signal:0xff9651},
-  hard:{sand:0x53536e,earth:0x343b51,route:0x333950,sea:0x213857,foam:0x799bcb,mist:0x7888a9,zenith:0x262f50,roof:0x424960,signal:0x89adff},
-  custom:{sand:0xa7b399,earth:0x536472,route:0x65766e,sea:0x207d86,foam:0x98e0d1,mist:0x94c0b8,zenith:0x437c84,roof:0x60837e,signal:0x83e5ce},
-  patrol:{sand:0xb4a783,earth:0x514849,route:0x706a60,sea:0x126366,foam:0xb9ecda,mist:0xa5c5c4,zenith:0x386e91,roof:0x67817b,signal:0xe2b86d},
+  easy:{sand:0xbfa472,earth:0x786749,route:0x927252,sea:0x096576,foam:0xc7eee1,mist:0x9ec3c8,zenith:0x3675a0,roof:0xad7252,signal:0xffb875},
+  normal:{sand:0x82715a,earth:0x51443c,route:0x494044,sea:0x205765,foam:0x94bdb4,mist:0xa7aea7,zenith:0x586c7c,roof:0x935237,signal:0xff9651},
+  hard:{sand:0x5c5b77,earth:0x343b51,route:0x33394d,sea:0x1c3151,foam:0x789ec3,mist:0x7888a9,zenith:0x242e50,roof:0x424c65,signal:0x89adff},
+  custom:{sand:0x9fa887,earth:0x4b5b61,route:0x5c675d,sea:0x0b6c70,foam:0xaeedd8,mist:0x8fbfb9,zenith:0x387e89,roof:0x597c72,signal:0x83e5ce},
+  patrol:{sand:0xa99b78,earth:0x514849,route:0x706354,sea:0x0b5b65,foam:0xc3ecdb,mist:0x9fbfc1,zenith:0x386d94,roof:0x607d72,signal:0xe2b86d},
 };
 const MAP_ART={easy:0,normal:1,hard:2,custom:3,patrol:4};
 const MAP_LIGHTS=[
-  {fill:0xe0f3ff,bounce:0x6d7166,key:0xffd19b,ambient:1.75,sun:3.55,fog:.0035},
-  {fill:0xc6d8d6,bounce:0x584847,key:0xffa366,ambient:1.43,sun:3.25,fog:.0043},
-  {fill:0x97a9d8,bounce:0x353849,key:0xcfc6ff,ambient:1.45,sun:2.85,fog:.0049},
-  {fill:0xc6edf0,bounce:0x586b6a,key:0xffddb5,ambient:1.7,sun:3.38,fog:.0033},
-  {fill:0xcce8e6,bounce:0x6c7963,key:0xffc994,ambient:1.73,sun:3.46,fog:.0038},
+  {fill:0xcde9ff,bounce:0x7d7060,key:0xffd19b,ambient:1.29,sun:3.42,fog:.0045,keyHeight:54},
+  {fill:0xbacdd6,bounce:0x60504d,key:0xffad76,ambient:1.24,sun:3.36,fog:.0054,keyHeight:43},
+  {fill:0x97a9dd,bounce:0x46465d,key:0xddd3ff,ambient:1.38,sun:2.83,fog:.0061,keyHeight:64},
+  {fill:0xbeedf1,bounce:0x526c64,key:0xffe3bc,ambient:1.31,sun:3.23,fog:.0047,keyHeight:52},
+  {fill:0xcce5e7,bounce:0x766753,key:0xffcb91,ambient:1.29,sun:3.43,fog:.0047,keyHeight:48},
 ];
 const standard=(color,roughness=.74,metalness=.12)=>new T.MeshStandardMaterial({color,roughness,metalness});
 const geo={
@@ -41,6 +41,36 @@ const shared={
 const flatRing=geo.ring.clone().rotateX(-Math.PI/2);
 const factionColor=tank=>tank.id===0?0xffd88c:tank.team===0?0x7bedff:0xff966b;
 const newObject=new T.Object3D();
+const TAU=Math.PI*2;
+
+function weatherTile(){
+  const size=128,rgba=new Uint8Array(size*size*4);
+  function noise(u,v,frequency,seed){
+    const x=u*frequency,y=v*frequency,i=Math.floor(x),j=Math.floor(y);
+    const hash=(a,b)=>{
+      const h=Math.imul(a%frequency+seed,1597334677)^Math.imul(b%frequency+seed,3812015801);
+      return (Math.imul(h^h>>>15,2246822519)>>>0)/4294967296;
+    };
+    const fx=x-i,fy=y-j;
+    const sx=fx*fx*(3-2*fx),sy=fy*fy*(3-2*fy);
+    return T.MathUtils.lerp(T.MathUtils.lerp(hash(i,j),hash(i+1,j),sx),T.MathUtils.lerp(hash(i,j+1),hash(i+1,j+1),sx),sy);
+  }
+  for(let y=0;y<size;y++)for(let x=0;x<size;x++){
+    const u=x/size,v=y/size,p=4*(x+y*size);
+    rgba[p]=(noise(u,v,4,17)*.66+noise(u,v,10,47)*.34)*255;
+    rgba[p+1]=(noise(u,v,24,29)*.64+noise(u,v,42,71)*.36)*255;
+    rgba[p+2]=noise(u,v,83,83)*255;
+    rgba[p+3]=255;
+  }
+  const texture=new T.DataTexture(rgba,size,size,T.RGBAFormat);
+  texture.wrapS=texture.wrapT=T.RepeatWrapping;
+  texture.generateMipmaps=true;
+  texture.minFilter=T.LinearMipmapLinearFilter;
+  texture.magFilter=T.LinearFilter;
+  texture.needsUpdate=true;
+  return texture;
+}
+const surfaceDetail=weatherTile();
 function frondGeometry(){
   const positions=[],curve=f=>Math.sin(f*2.8)*.54-f*f*.38;
   for(let i=0;i<12;i++){
@@ -62,6 +92,34 @@ function frondGeometry(){
 }
 const frond=frondGeometry();
 shared.leaf.side=shared.leafLit.side=T.DoubleSide;
+
+function duneGrass(){
+  const positions=[],colors=[];
+  const root=new T.Color(0x766e48),tip=new T.Color(0xbac172),tone=new T.Color();
+  for(let i=0;i<11;i++){
+    const a=i*2.39996,dx=Math.cos(a),dz=Math.sin(a);
+    const extent=.34+Math.sin(i*1.92)**2*.55,height=.37+Math.cos(i*2.37)**2*.52;
+    const width=.042+Math.sin(i*3.47)**2*.048;
+    const vertices=[
+      [-dz*width,.02,dx*width,0],[dz*width,.02,-dx*width,0],
+      [dx*extent*.49+dz*width*.7,height*.66,dz*extent*.49-dx*width*.7,.58],
+      [dx*extent*.49-dz*width*.7,height*.66,dz*extent*.49+dx*width*.7,.58],
+      [dx*extent,height,dz*extent,1],
+    ];
+    for(const index of [0,1,2,0,2,3,3,2,4]){
+      const [x,y,z,mix]=vertices[index];
+      positions.push(x,y,z);
+      tone.copy(root).lerp(tip,mix*.86).multiplyScalar(.77+Math.sin(i*1.71)**2*.4);
+      colors.push(tone.r,tone.g,tone.b);
+    }
+  }
+  const geometry=new T.BufferGeometry();
+  geometry.setAttribute('position',new T.Float32BufferAttribute(positions,3));
+  geometry.setAttribute('color',new T.Float32BufferAttribute(colors,3));
+  geometry.computeVertexNormals();
+  return geometry;
+}
+const grassGeometry=duneGrass();
 
 class Batches {
   constructor(){this.groups=new Map();}
@@ -114,12 +172,44 @@ function shoreGeometry(geometry,art){
   return geometry;
 }
 
+function shoreTerraces(radius,art,palette){
+  const positions=[],colors=[],indices=[],segments=144;
+  const layers=[
+    [-.09,-.018,palette.sand],[.4,-.31,palette.sand],[1.1,-.55,palette.earth],
+    [2.05,-.81,palette.sand],[2.52,-1.24,palette.earth],
+    [3.7,-1.66,palette.sand],[4.12,-2.1,palette.earth],[5.45,-2.65,palette.earth],
+  ];
+  for(let row=0;row<layers.length;row++){
+    const [offset,height,hex]=layers[row];
+    const color=new T.Color(hex);
+    for(let i=0;i<=segments;i++){
+      const angle=i/segments*TAU,wave=Math.sin(angle*11+art*.73),ledge=Math.sin(angle*19-row*.39);
+      const signature=coastOffset(angle,art);
+      const irregularity=Math.abs(offset)*(.13*wave+.08*ledge);
+      const edge=radius+signature+offset+irregularity;
+      const y=height+Math.min(.105,Math.abs(height)*.068)*(wave+ledge*.65);
+      positions.push(Math.cos(angle)*edge,y,Math.sin(angle)*edge);
+      const variation=.94+wave*.079+ledge*.03;
+      colors.push(color.r*variation,color.g*variation,color.b*variation);
+      if(row===layers.length-1||i===segments)continue;
+      const a=row*(segments+1)+i,b=a+1,c=a+segments+1;
+      indices.push(a,b,c,b,c+1,c);
+    }
+  }
+  const geometry=new T.BufferGeometry();
+  geometry.setAttribute('position',new T.Float32BufferAttribute(positions,3));
+  geometry.setAttribute('color',new T.Float32BufferAttribute(colors,3));
+  geometry.setIndex(indices);geometry.computeVertexNormals();
+  return geometry;
+}
+
 function surface(palette,radius,art) {
   const material=standard(palette.sand,.95,.03);
   material.onBeforeCompile=shader=>{
     shader.uniforms.surfaceRadius={value:radius};
     shader.uniforms.roadTint={value:new T.Color(palette.route)};
     shader.uniforms.artStyle={value:art};
+    shader.uniforms.surfaceDetail={value:surfaceDetail};
     shader.vertexShader=shader.vertexShader.replace('#include <common>','#include <common>\nvarying vec3 landPos;');
     shader.vertexShader=shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nlandPos = (modelMatrix * vec4(position, 1.0)).xyz;');
     shader.fragmentShader=shader.fragmentShader.replace('#include <common>',`#include <common>
@@ -127,13 +217,13 @@ varying vec3 landPos;
 uniform float surfaceRadius;
 uniform vec3 roadTint;
 uniform float artStyle;
-float cells(vec2 p) {return fract(sin(dot(p,vec2(91.7,173.3)))*43758.5453);}
-float grain(vec2 p) { vec2 i=floor(p), f=fract(p); f=f*f*(3.-2.*f);
-return mix(mix(cells(i),cells(i+vec2(1,0)),f.x),mix(cells(i+vec2(0,1)),cells(i+1.),f.x),f.y); }`);
+uniform sampler2D surfaceDetail;`);
     shader.fragmentShader=shader.fragmentShader.replace('#include <color_fragment>',`#include <color_fragment>
 vec2 p=landPos.xz;
 float d=length(p);
-float n=grain(p*.35)*.55+grain(p*2.8)*.3+grain(p*8.)*.15;
+vec3 basin=texture2D(surfaceDetail,p*.014+vec2(.31,.07)).rgb;
+vec3 sediment=texture2D(surfaceDetail,vec2(p.x+p.y*.18,p.y-p.x*.16)*.044).rgb;
+float n=basin.r*.51+sediment.g*.32+sediment.b*.17;
 float axis=abs(p.x*.75+p.y*.6+sin(p.y*.09)*2.);
 float routeWidth=3.;
 float aux=abs(p.x*.25-p.y+11.);
@@ -169,27 +259,29 @@ float lane=1.-smoothstep(routeWidth*.74,routeWidth*1.47,axis);
 float lane2=1.-smoothstep(1.5,3.8,aux);
 float road=max(lane,lane2)*(1.-smoothstep(surfaceRadius-19.,surfaceRadius-6.,d));
 diffuseColor.rgb=mix(diffuseColor.rgb,roadTint,road*.8)*(0.79+n*.44);
-float shore=smoothstep(surfaceRadius-9.,surfaceRadius-1.,d);
-diffuseColor.rgb*=1.+shore*.16;
+float angle=atan(p.y,p.x);
+float coastR=d-surfaceRadius-2.35-sin(angle*3.+artStyle*1.23)*1.1-cos(angle*5.-artStyle*1.23)*.65;
+float shore=smoothstep(-12.,-1.9,coastR+(basin.r-.48)*4.1);
+diffuseColor.rgb=mix(diffuseColor.rgb,diffuseColor.rgb*vec3(1.19,1.14,1.05),shore*.67);
 float stripe=(1.-smoothstep(.16,.34,axis))*step(.68,fract(p.y*.16))*step(artStyle,3.)*(1.-shore);
 diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.40,.35,.26),stripe*.32);
 diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.47,.39,.25),markings*.40*(1.-shore));
 float twin=abs(axis-routeWidth*1.17);
 float tire=(1.-smoothstep(.05,.21,twin))*road;
 diffuseColor.rgb*=1.-tire*.29;
-float dust=grain(p*.088)*grain(p*.123+13.);
-diffuseColor.rgb=mix(diffuseColor.rgb,diffuseColor.rgb*.58,smoothstep(.28,.63,dust)*.52);
-float strata=grain(vec2(p.x*.09+p.y*.06,p.y*.29));
-float shale=smoothstep(.64,.83,grain(p*3.95))*smoothstep(.28,.8,strata);
-float brush=smoothstep(.29,.58,dust)*(1.-road)*(1.-shore);
-diffuseColor.rgb=mix(diffuseColor.rgb,diffuseColor.rgb*vec3(.66,.84,.66),brush*.36);
-diffuseColor.rgb=mix(diffuseColor.rgb,diffuseColor.rgb*vec3(.35,.42,.46),shale*.33);
+float grit=smoothstep(.57,.79,sediment.g)*smoothstep(.34,.62,basin.r);
+float brush=smoothstep(.45,.70,basin.r)*(1.-road)*(1.-shore);
+vec3 mineral=mix(vec3(.64,.78,.58),vec3(.61,.68,.79),step(1.5,artStyle)*step(artStyle,2.5));
+diffuseColor.rgb=mix(diffuseColor.rgb,diffuseColor.rgb*mineral,brush*.77);
+diffuseColor.rgb=mix(diffuseColor.rgb,diffuseColor.rgb*vec3(.38,.48,.51),grit*.45);
 float wornEdges=(1.-smoothstep(.07,.2,abs(twin-.51)))*road;
 diffuseColor.rgb*=1.+wornEdges*.08;
-float wet=smoothstep(surfaceRadius-2.,surfaceRadius+1.6,d+grain(p*.16)*2.7);
-diffuseColor.rgb=mix(diffuseColor.rgb,diffuseColor.rgb*vec3(.59,.69,.66),wet*.61);
-float ripple=sin(p.x*9.4+p.y*11.2+strata*4.);
-float landRelief=(n*.16+ripple*.009)*(1.-road*.76);
+float wet=smoothstep(-2.35,.1,coastR+(sediment.r-.5)*1.7);
+diffuseColor.rgb=mix(diffuseColor.rgb,diffuseColor.rgb*vec3(.47,.62,.57),wet*.79);
+float landRelief=(basin.g*.045+sediment.g*.038+sediment.b*.017)*(1.-road*.75);
+`);
+    shader.fragmentShader=shader.fragmentShader.replace('#include <roughnessmap_fragment>',`#include <roughnessmap_fragment>
+roughnessFactor=clamp(roughnessFactor-wet*.42-road*(.08+sediment.r*.11)+grit*.05,.44,1.);
 `);
     shader.fragmentShader=shader.fragmentShader.replace('#include <normal_fragment_maps>',`#include <normal_fragment_maps>
 vec3 terrainDx=dFdx(-vViewPosition),terrainDy=dFdy(-vViewPosition);
@@ -199,37 +291,115 @@ vec3 terrainSlope=dFdx(landRelief)*terrainU+dFdy(landRelief)*terrainV;
 normal=normalize(max(.000001,abs(terrainArea))*normal-sign(terrainArea)*terrainSlope);
 `);
   };
-  material.customProgramCacheKey=()=>'terrain-art-v2';
+  material.customProgramCacheKey=()=>'terrain-art-v3';
   return material;
 }
 
 function oceanMaterial(palette,radius,art) {
   return new T.ShaderMaterial({
-    uniforms:{clock:{value:0},base:{value:new T.Color(palette.sea)},foam:{value:new T.Color(palette.foam)},mist:{value:new T.Color(palette.mist)},radius:{value:radius},phase:{value:art*1.23}},
+    uniforms:{clock:{value:0},base:{value:new T.Color(palette.sea)},foam:{value:new T.Color(palette.foam)},mist:{value:new T.Color(palette.mist)},radius:{value:radius},phase:{value:art*1.23},detail:{value:surfaceDetail}},
     vertexShader:`varying vec3 wp;void main(){wp=(modelMatrix*vec4(position,1.)).xyz;gl_Position=projectionMatrix*viewMatrix*vec4(wp,1.);}`,
-    fragmentShader:`varying vec3 wp;uniform float clock;uniform vec3 base;uniform vec3 foam;uniform vec3 mist;uniform float radius;uniform float phase;
+    fragmentShader:`varying vec3 wp;uniform float clock;uniform vec3 base;uniform vec3 foam;uniform vec3 mist;uniform float radius;uniform float phase;uniform sampler2D detail;
 void main(){vec2 p=wp.xz;float r=length(p);float a=sin(p.x*.19+p.y*.27-clock*.42),b=sin(p.x*.56-p.y*.18+clock*.749);
 float dist=length(wp-cameraPosition);
 float ridge=pow(max(0.,a*.54+b*.46),8.);
 float angle=atan(p.y,p.x);
-float coastR=r-radius-2.35-sin(angle*3.+phase)*1.1-cos(angle*5.-phase)*.65;
-float shore=1.-smoothstep(1.,17.,coastR);
-float wave=sin(coastR*.91+clock*1.4+a*.81);
-float surf=pow(max(0.,wave),9.)*shore*(.41+.5*sin(p.x*.28-p.y*.05+clock*.32));
+vec3 bed=texture2D(detail,p*.021+vec2(.31,.43)).rgb;
+float coastR=r-radius-5.5-sin(angle*3.+phase)*1.1-cos(angle*5.-phase)*.65;
+float shore=1.-smoothstep(.2,15.,coastR+(bed.r-.5)*5.1);
+float wave=sin(coastR*.98+clock*1.4+a*.74+(bed.g-.5)*1.2);
+float surf=pow(max(0.,wave),9.)*shore*smoothstep(.15,.69,bed.r+a*.19);
 vec3 col=mix(base*.48,base*1.60,.45+a*.10+b*.07+ridge*.24);
-col=mix(col,mix(base*1.6,foam,.22),shore*.74);
+vec3 lagoon=mix(base*2.27,foam,.15+bed.r*.14);
+col=mix(col,lagoon,shore*.84);
+col*=1.-shore*.18*smoothstep(.54,.81,bed.g+bed.r*.22);
 float ripples=max(0.,sin(p.x*2.5+p.y*.56+a*1.2-clock*.71)*b);
-col=mix(col,foam,max(0.,surf)*.59+pow(ripples,14.)*.073*(1.-smoothstep(130.,320.,dist)));
+float breaker=pow(max(0.,sin(coastR*1.87+clock*2.1+b*.85)),9.)*max(0.,1.-abs(coastR-.6)*.22)*bed.g;
+col=mix(col,foam,surf*.65+breaker*.41+pow(ripples,14.)*.073*(1.-smoothstep(130.,320.,dist)));
 vec2 toward=normalize(cameraPosition.xz-p+vec2(.00001));
 float sunPath=pow(max(0.,dot(toward,normalize(vec2(-40.,-28.)))),15.);
 float facets=smoothstep(.38,.98,a*.54+b*.46);
 col+=foam*sunPath*facets*(.23+.18*shore)*(1.-smoothstep(105.,310.,dist));
-col=mix(col,mist,1.-exp(-dist*dist*.0000125));
+float grazing=1.-clamp(abs(wp.y-cameraPosition.y)/max(.1,dist),0.,1.);
+col=mix(col,mist,mix(1.-exp(-dist*dist*.000009),1.,pow(grazing,8.)*.34));
 gl_FragColor=vec4(col,1.);
 #include <tonemapping_fragment>
 #include <colorspace_fragment>
 }`,
   });
+}
+
+function weatheredMaterial(material,masonry){
+  material.onBeforeCompile=shader=>{
+    shader.uniforms.weatherTile={value:surfaceDetail};
+    shader.uniforms.masonry={value:masonry};
+    shader.vertexShader=shader.vertexShader.replace('#include <common>','#include <common>\nvarying vec3 weatherPos;');
+    shader.vertexShader=shader.vertexShader.replace('#include <begin_vertex>',`#include <begin_vertex>
+vec4 weatherWorld=vec4(transformed,1.);
+#ifdef USE_INSTANCING
+  weatherWorld=instanceMatrix*weatherWorld;
+#endif
+weatherPos=(modelMatrix*weatherWorld).xyz;
+`);
+    shader.fragmentShader=shader.fragmentShader.replace('#include <common>',`#include <common>
+varying vec3 weatherPos;
+uniform sampler2D weatherTile;
+uniform float masonry;
+`);
+    shader.fragmentShader=shader.fragmentShader.replace('#include <color_fragment>',`#include <color_fragment>
+vec3 p=weatherPos;
+vec3 variation=texture2D(weatherTile,vec2(p.x+p.z*.67,p.y+p.z*.45)*.103).rgb;
+float chips=smoothstep(.56,.82,variation.g+variation.r*.17);
+float moisture=(1.-smoothstep(.0,1.8,p.y+variation.r*.41))*masonry;
+float layers=(1.-smoothstep(.08,.22,abs(fract((p.y+variation.r*.15)*1.1)-.5)))*(1.-masonry);
+diffuseColor.rgb*=.84+variation.r*.27+variation.b*.075-layers*.13;
+diffuseColor.rgb=mix(diffuseColor.rgb,diffuseColor.rgb*vec3(.51,.55,.45),moisture*.34+chips*.19);
+`);
+  };
+  material.customProgramCacheKey=()=>'coastal-wear';
+  return material;
+}
+
+function softContact(){
+  return new T.ShaderMaterial({
+    colorWrite:true,transparent:true,depthWrite:false,
+    uniforms:{shade:{value:new T.Color(0x1a1818)}},
+    vertexShader:`varying vec2 at;
+    void main(){
+      at=position.xz;
+      gl_Position=projectionMatrix*modelViewMatrix*instanceMatrix*vec4(position,1.);
+    }`,
+    fragmentShader:`varying vec2 at;uniform vec3 shade;
+    void main(){
+      float shadow=1.-smoothstep(.19,1.,length(at));
+      gl_FragColor=vec4(shade,shadow*.32);
+      #include <tonemapping_fragment>
+      #include <colorspace_fragment>
+    }`,
+  });
+}
+
+function supplyPad(){
+  const parts=[
+    [geo.lowCylinder,0,.09,0,.86,.17,.86,0,0x292e33],
+    [geo.lowCylinder,0,.171,0,.81,.055,.81,0,0x916b3c],
+    [geo.lowCylinder,0,.205,0,.68,.061,.68,0,0x373e45],
+  ];
+  for(let i=0;i<3;i++){
+    const angle=i*TAU/3;
+    parts.push([geo.block,Math.cos(angle)*.59,.224,Math.sin(angle)*.59,.32,.028,.075,-angle,0xc6a16a]);
+  }
+  const meshes=parts.map(([shape,x,y,z,sx,sy,sz,yaw,hex])=>{
+    const geometry=shape.index?shape.toNonIndexed():shape.clone();
+    const color=new T.Color(hex);
+    const colors=new Float32Array(geometry.attributes.position.count*3);
+    for(let i=0;i<colors.length;i+=3)color.toArray(colors,i);
+    geometry.setAttribute('color',new T.BufferAttribute(colors,3));
+    return geometry.scale(sx,sy,sz).rotateY(yaw).translate(x,y,z);
+  });
+  const geometry=mergeGeometries(meshes);
+  for(const mesh of meshes)mesh.dispose();
+  return geometry;
 }
 
 function skyline(palette) {
@@ -249,17 +419,17 @@ function skyline(palette) {
       void main(){
         vec3 ray=normalize(dir);
         float elevation=max(ray.y,0.);
-        vec3 col=mix(horizon,zenith,smoothstep(-.07,.64,ray.y));
+        vec3 col=mix(horizon,zenith,smoothstep(-.055,.52,ray.y));
         vec2 plane=ray.xz*3.4+vec2(ray.y*7.8,-ray.y*4.3);
         float density=noise(plane)*.66+noise(plane*2.1+8.)*.23+noise(plane*4.3-12.)*.11;
         float band=smoothstep(.016,.14,elevation)*(1.-smoothstep(.45,.88,elevation));
         float clouds=smoothstep(.47,.72,density)*band;
-        float cloudDepth=smoothstep(.53,.81,density)*band;
+        float cloudDepth=smoothstep(.60,.84,density)*band;
         float sunDot=max(0.,dot(ray,normalize(vec3(40.,27.,28.))));
         float glare=pow(sunDot,14.);
         float sunDisc=smoothstep(.9986,.9995,sunDot);
-        col=mix(col,horizon*1.48,clouds*.50+glare*.26);
-        col=mix(col,horizon*.78,cloudDepth*.22);
+        col=mix(col,horizon*1.65,clouds*.53+glare*.19);
+        col=mix(col,horizon*.62,cloudDepth*.27);
         col+=vec3(1.,.74,.48)*(.17*glare+sunDisc*.60);
         gl_FragColor=vec4(col,1.);
         #include <tonemapping_fragment>
@@ -269,6 +439,7 @@ function skyline(palette) {
 }
 
 const tankModels=new Map();
+const tankCullSphere=new T.Sphere(new T.Vector3(),5.9);
 function enemyModel(role, friendly) {
   const key=role+'/'+friendly;
   if(tankModels.has(key)){
@@ -362,6 +533,11 @@ export class CombatView {
     this.focus=new T.Vector3();
     this.temp=new T.Vector3();
     this.healthMarker=new T.Object3D();
+    this.healthColor=new T.Color();
+    this.enemyFrustum=new T.Frustum();
+    this.enemyClip=new T.Matrix4();
+    this.shadowTransform=new T.Matrix4().makeScale(3.7,1,2.8);
+    this.pickupBaseTransform=new T.Matrix4();
     this.camInitialized=false;
     this.cameraMode='overhead';
     this.cameraPitch=.11;
@@ -377,6 +553,10 @@ export class CombatView {
     this.blastStrength=0;
     this.scene.add(this.blast);
     this.mobile=false;
+    this.renderScale=1;
+    this.frameWindow=0;
+    this.frameWindowTime=0;
+    this.fastWindows=0;
     const room=new RoomEnvironment(),pmrem=new T.PMREMGenerator(this.renderer);
     this.env=pmrem.fromScene(room,.04);
     room.dispose();pmrem.dispose();this.scene.environment=this.env.texture;this.scene.environmentIntensity=.72;
@@ -388,7 +568,7 @@ export class CombatView {
     this.sun.shadow.autoUpdate=false;
     this.nextShadow=0;
     this.sun.shadow.mapSize.set(1024,1024);this.scene.add(this.sun);
-    const rim=new T.DirectionalLight(0x92d6ef,1.45);rim.position.set(-28,22,-50);this.scene.add(rim);
+    const rim=new T.DirectionalLight(0x92d6ef,.95);rim.position.set(-28,22,-50);this.scene.add(rim);
     this.canvas=this.renderer.domElement;this.canvas.setAttribute('aria-label','3D 坦克戰場');
     host.append(this.canvas);
     this.resize();
@@ -400,8 +580,30 @@ export class CombatView {
     this.mobile=w<760||h<520;
     if(this.mobile)this.camera.layers.disable(2);
     else this.camera.layers.enable(2);
-    this.renderer.setPixelRatio(Math.min(devicePixelRatio,this.mobile?1.15:1.55));
+    this.nativePixelRatio=Math.min(devicePixelRatio,this.mobile?1.15:1.55);
+    this.renderer.setPixelRatio(this.nativePixelRatio*this.renderScale);
     this.renderer.setSize(w,h,false);this.camera.aspect=w/h;this.camera.updateProjectionMatrix();
+  }
+  updateRenderScale(dt){
+    if(dt<=0)return;
+    this.frameWindow++;
+    this.frameWindowTime+=dt;
+    if(this.frameWindow<54)return;
+    const average=this.frameWindowTime/this.frameWindow;
+    this.frameWindow=this.frameWindowTime=0;
+    if(average>.0195){
+      this.fastWindows=0;
+      this.setRenderScale(Math.max(.84,this.renderScale-.08));
+    }else if(average<.0175){
+      if(++this.fastWindows<2)return;
+      this.fastWindows=0;
+      this.setRenderScale(Math.min(1,this.renderScale+.08));
+    }else this.fastWindows=0;
+  }
+  setRenderScale(scale){
+    if(Math.abs(scale-this.renderScale)<.001)return;
+    this.renderScale=scale;
+    this.renderer.setPixelRatio(this.nativePixelRatio*scale);
   }
   setArena(id,tanks,mode='play') {
     if(this.map) {
@@ -412,9 +614,12 @@ export class CombatView {
     this.map=new T.Group();this.map.userData.disposables=[];
     this.pickupMap.clear();this.pickupPool.clear();this.scene.add(this.map);
     this.mode=mode;this.camInitialized=false;
+    this.frameWindow=this.frameWindowTime=this.fastWindows=0;
+    this.setRenderScale(1);
     this.blastStrength=this.blast.intensity=0;
     const spec=ARENAS[id]??ARENAS.custom,palette=PALETTE[id]??PALETTE.custom,r=(LEVELS[id]??LEVELS.custom).size;
     const art=MAP_ART[id]??MAP_ART.custom;
+    const palms=PALM_GROVES[id]??PALM_GROVES.custom;
     const lighting=MAP_LIGHTS[art];
     this.scene.background=new T.Color(palette.mist);this.scene.fog=new T.FogExp2(palette.mist,lighting.fog);
     const skyGeometry=new T.SphereGeometry(620,32,20),skyMaterial=skyline(palette);
@@ -431,15 +636,17 @@ export class CombatView {
     this.hemi.intensity=lighting.ambient;
     this.sun.color.setHex(lighting.key);
     this.sun.intensity=lighting.sun;
+    this.sun.position.set(49,lighting.keyHeight,37);
     const terrainM=surface(palette,r,art),oceanM=oceanMaterial(palette,r,art);
-    const g=shoreGeometry(new T.CylinderGeometry(r,r+4,3,120,1),art);
-    const terrain=new T.Mesh(g,terrainM);terrain.position.y=-1.5;terrain.receiveShadow=true;this.map.add(terrain);
-    const cliffG=shoreGeometry(new T.CylinderGeometry(r+.5,r+7,7,120,1,true),art),cliffM=standard(palette.earth);
-    const cliff=new T.Mesh(cliffG,cliffM);cliff.position.y=-4.8;this.map.add(cliff);
+    const g=shoreGeometry(new T.CircleGeometry(r,144).rotateX(-Math.PI/2),art);
+    const terrain=new T.Mesh(g,terrainM);terrain.receiveShadow=true;this.map.add(terrain);
+    const cliffG=shoreTerraces(r,art,palette);
+    const cliffM=weatheredMaterial(new T.MeshStandardMaterial({vertexColors:true,roughness:.86,metalness:.01}),0);
+    const cliff=new T.Mesh(cliffG,cliffM);cliff.receiveShadow=true;this.map.add(cliff);
     const waterG=new T.PlaneGeometry(1800,1800),water=new T.Mesh(waterG,oceanM);
     water.rotation.x=-Math.PI/2;water.position.y=-2.35;this.map.add(water);this.ocean=oceanM;
     this.map.userData.disposables.push(g,cliffG,waterG,terrainM,oceanM,cliffM);
-    this.populate(spec,r,palette,art,PALM_GROVES[id]??PALM_GROVES.custom);
+    this.populate(spec,r,palette,art,palms);
     const markerGeometry=new T.PlaneGeometry(1,1);
     const markerBg=new T.MeshBasicMaterial({color:0x171a22,transparent:true,opacity:.94});
     const markerFg=new T.MeshBasicMaterial({color:0xffffff});
@@ -448,7 +655,33 @@ export class CombatView {
       mesh.frustumCulled=false;mesh.renderOrder=4;this.map.add(mesh);return mesh;
     });
     this.map.userData.disposables.push(markerGeometry,markerBg,markerFg);
+    const shadowGeometry=new T.CircleGeometry(1,22).rotateX(-Math.PI/2);
+    const shadowMaterial=softContact();
+    this.groundShadows=new T.InstancedMesh(shadowGeometry,shadowMaterial,tanks.length);
+    this.groundShadows.instanceMatrix.setUsage(T.DynamicDrawUsage);
+    this.groundShadows.frustumCulled=false;
+    this.map.add(this.groundShadows);
+    const coverContacts=new T.InstancedMesh(shadowGeometry,shadowMaterial,spec.cover.length+palms.length);
+    spec.cover.forEach(([x,z,d],i)=>{
+      newObject.position.set(x,.019,z);newObject.scale.set(d*1.12,1,d*.98);newObject.rotation.set(0,0,0);newObject.updateMatrix();
+      coverContacts.setMatrixAt(i,newObject.matrix);
+    });
+    palms.forEach(([x,z],i)=>{
+      newObject.position.set(x,.019,z);newObject.scale.set(1.85,1,1.55);newObject.updateMatrix();
+      coverContacts.setMatrixAt(spec.cover.length+i,newObject.matrix);
+    });
+    this.map.add(coverContacts);
+    this.map.userData.disposables.push(shadowGeometry,shadowMaterial);
+    const padGeometry=supplyPad();
+    const padMaterial=new T.MeshStandardMaterial({vertexColors:true,roughness:.57,metalness:.52});
+    this.pickupBases=new T.InstancedMesh(padGeometry,padMaterial,24);
+    this.pickupBases.instanceMatrix.setUsage(T.DynamicDrawUsage);
+    this.pickupBases.count=0;
+    this.pickupBases.frustumCulled=false;
+    this.map.add(this.pickupBases);
+    this.map.userData.disposables.push(padGeometry,padMaterial);
     this.tanks=[];
+    this.enemyParts=new Map();
     for(const t of tanks){
       const model=t.id?enemyModel(t.role??t.id%3,t.team===0):createBlackRedTank();
       if(!t.id) {
@@ -460,6 +693,7 @@ export class CombatView {
         this.map.add(this.firstPersonTube);
       }
       const holder=new T.Group();holder.add(model.root);
+      const instanceParts=t.id?this.registerEnemyParts(model):null;
       const wearM=standard(0x667482,.48,.62);
       const shield=new T.Mesh(geo.sphere,new T.MeshBasicMaterial({color:0x63d8fa,transparent:true,opacity:.19,depthWrite:false,wireframe:true}));
       shield.scale.set(4,2.55,3.8);shield.position.y=1.2;holder.add(shield);
@@ -473,16 +707,72 @@ export class CombatView {
       charge.position.set(1.9,.04,0);charge.rotation.z=Math.PI/2;charge.scale.set(.72,.16,.72);model.barrel.add(charge);
       const marker=new T.Mesh(flatRing,new T.MeshBasicMaterial({color:factionColor(t),transparent:true,opacity:t.id?.7:.91,depthWrite:false}));
       marker.scale.setScalar(t.id?2.8:3.35);marker.position.y=.055;holder.add(marker);
-      const shadow=new T.Mesh(new T.CircleGeometry(1,22).rotateX(-Math.PI/2),new T.MeshBasicMaterial({color:0x241e21,transparent:true,opacity:.21,depthWrite:false}));
-      shadow.scale.set(3.3,1,2.5);shadow.position.y=.024;holder.add(shadow);
-      this.map.userData.disposables.push(wearM,shield.material,marker.material,shadow.geometry,shadow.material,boost.material,charge.material);
+      this.map.userData.disposables.push(wearM,shield.material,marker.material,boost.material,charge.material);
       this.map.add(holder);
-      this.tanks[t.id]={...model,holder,shield,armor,boost,charge,marker,flash:0};
+      this.tanks[t.id]={...model,holder,shield,armor,boost,charge,marker,instanceParts,flash:0};
+    }
+    for(const [key,part] of this.enemyParts){
+      if(part.capacity===1){
+        part.section.add(part.source);
+        this.enemyParts.delete(key);
+        continue;
+      }
+      const mesh=part.mesh=new T.InstancedMesh(part.geometry,part.material,part.capacity);
+      part.section=part.source=null;
+      mesh.instanceMatrix.setUsage(T.DynamicDrawUsage);
+      mesh.count=0;
+      mesh.frustumCulled=false;
+      mesh.castShadow=mesh.receiveShadow=true;
+      this.map.add(mesh);
     }
   }
+  registerEnemyParts(model){
+    const result=[];
+    for(const section of [model.body,model.turret,model.barrel]){
+      for(const mesh of [...section.children]){
+        if(!mesh.isMesh)continue;
+        const key=mesh.geometry.id;
+        let part=this.enemyParts.get(key);
+        if(!part){
+          part={geometry:mesh.geometry,material:mesh.material,capacity:0,section,source:mesh};
+          this.enemyParts.set(key,part);
+        }
+        part.capacity++;
+        result.push({part,section});
+        mesh.removeFromParent();
+      }
+    }
+    return result;
+  }
+  updateTankInstances(world){
+    for(const {mesh} of this.enemyParts.values())mesh.count=0;
+    const shadows=this.groundShadows;
+    shadows.count=0;
+    this.enemyClip.multiplyMatrices(this.camera.projectionMatrix,this.camera.matrixWorldInverse);
+    this.enemyFrustum.setFromProjectionMatrix(this.enemyClip);
+    for(const tank of world.tanks){
+      if(!tank.alive)continue;
+      tankCullSphere.center.set(tank.x,1.8,tank.z);
+      if(!this.enemyFrustum.intersectsSphere(tankCullSphere))continue;
+      const model=this.tanks[tank.id];
+      if(model.holder.visible){
+        this.shadowTransform.setPosition(tank.x,.024,tank.z);
+        shadows.setMatrixAt(shadows.count++,this.shadowTransform);
+      }
+      if(!tank.id)continue;
+      model.holder.updateMatrixWorld(true);
+      for(const {part,section} of model.instanceParts){
+        const mesh=part.mesh;
+        if(!mesh)continue;
+        mesh.setMatrixAt(mesh.count++,section.matrixWorld);
+      }
+    }
+    if(shadows.count)shadows.instanceMatrix.needsUpdate=true;
+    for(const {mesh} of this.enemyParts.values())if(mesh.count)mesh.instanceMatrix.needsUpdate=true;
+  }
   populate(spec,r,palette,art,palms) {
-    const b=new Batches(),wall=standard(palette.roof,.55,.28),light=new T.MeshStandardMaterial({color:palette.signal,emissive:palette.signal,emissiveIntensity:.58});
-    const cliff=standard(palette.earth),sand=standard(palette.sand),weather=standard(0x525f54),glass=standard(0x314451,.2,.65);
+    const b=new Batches(),wall=weatheredMaterial(standard(palette.roof,.55,.28),1),light=new T.MeshStandardMaterial({color:palette.signal,emissive:palette.signal,emissiveIntensity:.58});
+    const cliff=weatheredMaterial(standard(palette.earth),0),sand=weatheredMaterial(standard(palette.sand),0),weather=standard(0x525f54),glass=standard(0x314451,.2,.65);
     this.map.userData.disposables.push(wall,light,cliff,sand,weather,glass);
     let rng=3492+r*21;const random=()=>((rng=Math.imul(rng,1664525)+1013904223|0)>>>0)/4294967296;
     for(let i=0;i<130;i++){
@@ -692,6 +982,29 @@ export class CombatView {
       }
     }
     b.finish(this.map);
+    if(art!==1&&art!==2)this.populateDunes(spec,r,art,palms);
+  }
+  populateDunes(spec,r,art,palms){
+    const count=52+palms.length*4;
+    const material=new T.MeshStandardMaterial({vertexColors:true,color:art===3?0xb2c399:0xc0b59c,side:T.DoubleSide,roughness:.98});
+    const grass=new T.InstancedMesh(grassGeometry,material,count);
+    grass.count=0;
+    for(let i=0;i<count;i++){
+      const a=i*2.39996+art*.86,index=i-52;
+      const ruffle=r-6.8-Math.sin(i*1.58)**2*6.5+coastOffset(a,art);
+      const cluster=palms[Math.floor(index/4)];
+      const x=cluster?cluster[0]+Math.cos(a)*(1.25+index%4*.53):Math.cos(a)*ruffle;
+      const z=cluster?cluster[1]+Math.sin(a)*(1.25+index%4*.53):Math.sin(a)*ruffle;
+      if(spec.cover.some(([cx,cz,span])=>(x-cx)**2+(z-cz)**2<span**2))continue;
+      const scale=.65+Math.sin(i*1.83)**2*.51;
+      newObject.position.set(x,.014,z);newObject.rotation.set(0,a,0);newObject.scale.set(scale,scale*.68,scale);
+      newObject.updateMatrix();
+      grass.setMatrixAt(grass.count++,newObject.matrix);
+    }
+    grass.receiveShadow=true;
+    grass.computeBoundingSphere();
+    this.map.add(grass);
+    this.map.userData.disposables.push(material);
   }
   createPickup(kind) {
     const root=new T.Group(),display=new T.Group();
@@ -700,7 +1013,7 @@ export class CombatView {
     display.add(pickupArt(kind,color));
     display.scale.setScalar(1.18);
     const ring=new T.Mesh(flatRing,new T.MeshBasicMaterial({color:0xffca6a,transparent:true,opacity:.59,depthWrite:false}));
-    ring.scale.setScalar(1.92);ring.position.y=.09;root.add(ring);
+    ring.scale.setScalar(1.68);ring.position.y=.09;root.add(ring);
     const glow=new T.Mesh(geo.cylinder,new T.MeshBasicMaterial({color:0xffca6a,transparent:true,opacity:.085,depthWrite:false}));
     glow.scale.set(.24,2.8,.24);glow.position.y=1.43;root.add(glow);
     this.map.userData.disposables.push(color,ring.material,glow.material);
@@ -726,7 +1039,7 @@ export class CombatView {
     if(e.type==='hit'&&e.target===0)this.shake=Math.min(.48,this.shake+.22);
     if(e.type==='destroy')this.shake=Math.min(.53,this.shake+.1);
     if(this.mobile||this.reducedMotion)return;
-    const strength=e.type==='destroy'?34:e.type==='impact'?21:e.type==='shot'&&e.owner===0?17:0;
+    const strength=e.type==='destroy'?34:e.type==='impact'?21:e.type==='shot'&&e.owner===0?(this.cameraMode==='first'?9:17):0;
     if(strength<=this.blastStrength||Math.hypot(e.x-this.heroX,e.z-this.heroZ)>46)return;
     this.blastStrength=strength;
     this.blast.color.setHex(WEAPONS[e.weapon]?.color??0xffb268);
@@ -743,21 +1056,38 @@ export class CombatView {
   updateCombatCamera(world,dt,shake) {
     const hero=world.player,first=this.cameraMode==='first';
     const x=Math.cos(hero.yaw),z=Math.sin(hero.yaw);
+    let followTilt=.132;
     if(first){
       this.camera.position.set(hero.x+x*.54,3.25+shake*.15,hero.z+z*.54);
     }else{
-      const back=15.5;
-      this.target.set(hero.x-x*back,7.6+shake*.28,hero.z-z*back);
+      let back=15.5;
+      for(const [cx,cz,r] of world.obstacles){
+        const dx=cx-hero.x,dz=cz-hero.z;
+        const along=-dx*x-dz*z,offset=dx*z-dz*x;
+        const clearance=r+.68;
+        if(along<=0||along>back+clearance||Math.abs(offset)>=clearance)continue;
+        back=Math.min(back,Math.max(1.65,along-Math.sqrt(clearance**2-offset**2)));
+      }
+      const near=(15.5-back)/13.85;
+      followTilt+=near*.19;
+      this.target.set(hero.x-x*back,7.6-near*2.7+shake*.28,hero.z-z*back);
       if(!this.camInitialized)this.camera.position.copy(this.target);
-      else this.camera.position.lerp(this.target,1-Math.exp(-dt*14));
+      else{
+        this.camera.position.lerp(this.target,1-Math.exp(-dt*14));
+        const {x:cameraX,z:cameraZ}=this.camera.position;
+        if(world.obstacles.some(([cx,cz,r])=>(cx-cameraX)**2+(cz-cameraZ)**2<(r+.28)**2)){
+          this.camera.position.copy(this.target);
+        }
+      }
     }
     this.camInitialized=true;
     const forward=first?26:23;
-    this.target.copy(this.camera.position).addScaledVector(this.focus.set(x,-Math.tan(this.cameraPitch)-(first?0:.132),z),forward);
+    this.target.copy(this.camera.position).addScaledVector(this.focus.set(x,-Math.tan(this.cameraPitch)-(first?0:followTilt),z),forward);
     this.camera.lookAt(this.target);
   }
   render(world,dt) {
     this.time+=dt;this.ocean.uniforms.clock.value=this.time;
+    if(this.mode==='play')this.updateRenderScale(dt);
     if(dt>0&&this.mode==='play'&&this.time>=this.nextShadow){
       this.sun.shadow.needsUpdate=true;
       this.nextShadow=this.time+(this.mobile?.083:.05);
@@ -776,8 +1106,7 @@ export class CombatView {
       model.barrel.rotation.z=t.elev||0;
       model.flash=Math.max(0,model.flash-dt);
       model.barrel.position.x=-model.flash*(t.id?1.5:3.7);
-      model.shield.visible=t.shield>0||t.hit>world.time;
-      model.shield.material.color.setHex(t.shield>0?0x66dffc:0xff754b);
+      model.shield.visible=t.shield>0;
       model.shield.material.opacity=t.hit>world.time?.43:.19;
       model.shield.rotation.y=this.time*.25;
       model.marker.material.color.setHex(t.root>world.time?0x85f18c:t.slow>world.time?0x8ce4ff:factionColor(t));
@@ -788,6 +1117,7 @@ export class CombatView {
       model.charge.visible=Boolean(t.mods?.power);
     }
     const active=new Set(world.pickups.map(item=>item.id));
+    let padsChanged=this.pickupMap.size!==active.size;
     for(const [id,p] of this.pickupMap)if(!active.has(id)){
       p.root.visible=false;
       this.pickupMap.delete(id);
@@ -798,6 +1128,7 @@ export class CombatView {
       let p=this.pickupMap.get(item.id);
       const targetColor=WEAPONS[item.weapon]?.color??PICKUPS[item.kind]?.color??0xd6adff;
       if(!p) {
+        padsChanged=true;
         p=this.pickupPool.get(item.kind)?.pop()??this.createPickup(item.kind);this.pickupMap.set(item.id,p);
         p.root.position.set(item.x,0,item.z);p.root.visible=true;
         p.color.color.setHex(targetColor);p.color.emissive.setHex(targetColor);p.ring.material.color.setHex(targetColor);p.glow.material.color.setHex(targetColor);
@@ -809,6 +1140,16 @@ export class CombatView {
       p.display.scale.setScalar(Math.min(1.18,.34+Math.hypot(horizontalDistance,cameraY)*.096));
       p.display.rotation.set(-Math.atan2(cameraY,horizontalDistance),Math.atan2(cameraX,cameraZ)+Math.sin(this.time*1.8+item.id)*.25,0,'YXZ');
       p.ring.material.opacity=.42+Math.sin(this.time*2.3+item.id)*.1;
+    }
+    if(padsChanged){
+      const pads=this.pickupBases;
+      pads.count=0;
+      for(const item of world.pickups){
+        if(pads.count===pads.instanceMatrix.count)break;
+        this.pickupBaseTransform.setPosition(item.x,0,item.z);
+        pads.setMatrixAt(pads.count++,this.pickupBaseTransform);
+      }
+      pads.instanceMatrix.needsUpdate=true;
     }
     const menu=this.mode!=='play';
     const activeCamera=menu?'overhead':this.cameraMode;
@@ -829,9 +1170,7 @@ export class CombatView {
     if(activeCamera!=='overhead'){
       if(this.camera.view?.enabled)this.camera.clearViewOffset();
       this.updateCombatCamera(world,dt,shake);
-      this.updateHealthMarkers(world,menu);
-      this.sky.position.copy(this.camera.position);
-      this.renderer.render(this.scene,this.camera);
+      this.drawWorld(world,menu);
       return;
     }
     const portrait=this.camera.aspect<.83;
@@ -850,8 +1189,13 @@ export class CombatView {
     if(menu&&portrait)this.camera.setViewOffset(w,h,0,h*.205,w,h);
     else if(this.camera.view?.enabled)this.camera.clearViewOffset();
     this.camera.lookAt(this.center);
-    this.sky.position.copy(this.camera.position);
+    this.drawWorld(world,menu);
+  }
+  drawWorld(world,menu){
+    this.camera.updateMatrixWorld();
     this.updateHealthMarkers(world,menu);
+    this.updateTankInstances(world);
+    this.sky.position.copy(this.camera.position);
     this.renderer.render(this.scene,this.camera);
   }
   updateHealthMarkers(world,menu) {
@@ -867,7 +1211,7 @@ export class CombatView {
       marker.updateMatrix();back.setMatrixAt(count,marker.matrix);
       marker.translateX(-1.38*scale*(1-health));marker.translateZ(.02);
       marker.scale.set(2.76*health*scale,.14*scale,1);marker.updateMatrix();fill.setMatrixAt(count,marker.matrix);
-      fill.setColorAt(count,new T.Color(factionColor(tank)));
+      fill.setColorAt(count,this.healthColor.setHex(factionColor(tank)));
       count++;
     }
     back.count=fill.count=count;

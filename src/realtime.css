@@ -270,6 +270,10 @@ canvas { display: block; touch-action: none; }
 .rt-reticle i { position: absolute; left: -11px; top: -11px; width: 22px; height: 22px; border-radius: 50%; border: 1px solid #fff7d0; box-shadow: 0 0 6px #152828, inset 0 0 4px #152828; }
 .rt-reticle i::before, .rt-reticle i::after { content: ''; position: absolute; inset: 9px -4px auto; border-top: 1px solid #fff3c4; }
 .rt-reticle i::after { transform: rotate(90deg); }
+.rt-hit-direction { position: absolute; top: 50%; left: 50%; z-index: 1; width: 0; height: 0; opacity: 0; pointer-events: none; }
+.rt-hit-direction i { position: absolute; top: -15px; left: clamp(70px, 17vmin, 130px); width: 23px; height: 30px; filter: drop-shadow(0 0 2px #1b1910) drop-shadow(0 0 5px #a21922b8); }
+.rt-hit-direction i::before, .rt-hit-direction i::after { content: ''; position: absolute; inset: 0; clip-path: polygon(23% 0,100% 50%,23% 100%,0 83%,58% 50%,0 17%); background: #f56d55; }
+.rt-hit-direction i::after { inset: 4px 3px; background: #ffe5b6; }
 .rt-toasts { position: absolute; top: calc(var(--rt-top) + 86px); left: 50%; transform: translateX(-50%); width: max-content; max-width: min(380px,92%); display: grid; justify-items: center; gap: 5px; }
 .rt-toast { padding: 7px 13px; color: #f5e6bc; background: #0c2830eb; border: 1px solid #acd3c258; text-align: center; font-size: 13px; box-shadow: 0 3px 13px #10212487; }
 
@@ -294,8 +298,23 @@ canvas { display: block; touch-action: none; }
 .rt-camera i { font-style: normal; font-size: 17px; line-height: 1; }
 .rt-camera span { font-size: 12px; }
 .rt-rule-badge { color: var(--rt-teal); white-space: nowrap; }
-.rt-reticle.centered { display: block; left: 50%; top: 50%; }
+.rt-reticle.centered { left: 50%; top: 50%; }
 .rt-reticle.centered.projected { left: 0; top: 0; }
+.rt-reticle.centered i { inset: -13px auto auto -13px; width: 26px; height: 26px; border: 0; border-radius: 0; box-shadow: none; color: #fff2cf; filter: drop-shadow(0 0 1px #101113) drop-shadow(0 0 2px #101113); }
+.rt-reticle.centered i::before, .rt-reticle.centered i::after { inset: 0; border: 0; background: linear-gradient(currentColor 0 0) left center / 7px 2px no-repeat, linear-gradient(currentColor 0 0) right center / 7px 2px no-repeat; }
+.rt-reticle.centered i::after { transform: rotate(90deg); background-size: 5px 2px; }
+.rt-reticle.centered span { position: absolute; left: -2px; top: -2px; width: 4px; height: 4px; border-radius: 50%; background: #fff5d9; box-shadow: 0 0 0 1px #161912c9, 0 0 4px #141415; }
+.rt-reticle.centered.lobbed i::before {
+  background:
+    linear-gradient(currentColor 0 0) left center / 2px 10px no-repeat,
+    linear-gradient(currentColor 0 0) right center / 2px 10px no-repeat,
+    linear-gradient(currentColor 0 0) left 8px / 4px 2px no-repeat,
+    linear-gradient(currentColor 0 0) right 8px / 4px 2px no-repeat,
+    linear-gradient(currentColor 0 0) left 16px / 4px 2px no-repeat,
+    linear-gradient(currentColor 0 0) right 16px / 4px 2px no-repeat;
+}
+.rt-reticle.centered.lobbed i::after { inset: auto 6px 2px; height: 2px; transform: none; background: repeating-linear-gradient(90deg,currentColor 0 2px,transparent 2px 6px); }
+.rt-reticle.centered.loading::after { content: ''; position: absolute; inset: -18px auto auto -18px; width: 36px; height: 36px; border-radius: 50%; background: conic-gradient(from 180deg,#9cf2db 0deg var(--rt-reload-angle, 0deg),#1524258f var(--rt-reload-angle, 0deg) 360deg); mask: radial-gradient(farthest-side,transparent calc(100% - 2px),#000 calc(100% - 1px)); }
 .rt-overlay { padding: max(14px,env(safe-area-inset-top)) max(14px,env(safe-area-inset-right)) max(14px,env(safe-area-inset-bottom)) max(14px,env(safe-area-inset-left)); }
 .rt-guide { width: min(840px,100%); min-height: 0; display: flex; flex-direction: column; overflow: hidden; background: radial-gradient(ellipse at top right,#29474960,transparent 65%),#10272c; }
 .rt-guide-tabs { margin: 0 0 16px; }
@@ -345,7 +364,7 @@ canvas { display: block; touch-action: none; }
 
 @media (pointer: coarse), (max-width: 700px) {
   .rt-sticks { position: absolute; left: var(--rt-x); right: var(--rt-r); bottom: calc(var(--rt-bottom) + 19px); display: flex; justify-content: space-between; align-items: end; --stick: clamp(64px,13vw,110px); }
-  .rt-key-hints, .rt-reticle { display: none; }
+  .rt-key-hints, .rt-reticle:not(.centered) { display: none; }
   .rt-hud-bottom { width: min(310px,calc(100% - (2 * var(--rt-x) + 160px))); }
 }
 
